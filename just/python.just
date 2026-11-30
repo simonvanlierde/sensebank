@@ -9,7 +9,7 @@ py-check:
     uv run --locked ty check
     uv run --locked pytest
     uv audit --locked --preview-features audit-command
-    d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && uv export --locked --no-default-groups --no-hashes --no-annotate --no-header --no-emit-project -q -o "$d/requirements.txt" && { test ! -s "$d/requirements.txt" || uv run --locked --with licensecheck==2026.0.8 licensecheck -r "$d/requirements.txt" --zero; }
+    uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py
 
 # Fix what ruff can fix, then format.
 py-fmt:
@@ -26,4 +26,4 @@ py-test *args:
 
 # The tests on every Python version python.yml tests, each in a throwaway environment.
 py-matrix:
-    for v in 3.12 3.13 3.14; do uv run --isolated --locked --python "$v" pytest || exit 1; done
+    for v in 3.13 3.14; do uv run --isolated --locked --python "$v" pytest || exit 1; done

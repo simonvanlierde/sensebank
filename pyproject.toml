@@ -3,7 +3,7 @@ name = "sensebank"
 version = "0.1.0"
 description = "Multilingual word lists with concept context and group rules"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 authors = [{ name = "Simon van Lierde", email = "code@duinlab.nl" }]
 license = "MIT"
 license-files = ["LICENSE"]
@@ -72,6 +72,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "D1", "INP001", "PLR2004", "ANN201", "ANN401", "PLC0415", "S603", "S607"]
 "src/sensebank/cli.py" = ["T201"] # the CLI prints its results
+"scripts/**" = ["INP001", "T201"] # command-line scripts print and are no package
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
