@@ -20,4 +20,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 - Group and alias checks no longer treat Japanese words that differ only by a dakuten or handakuten as the same answer (ガラス and カラス, ばす and はす), matching the Six Second Scribbles scorer. Other accents stay optional, so `café` still matches `cafe`.
 
+### Removed
+
+- **Breaking**: Python 3.12 is no longer supported. `requires-python` is now `>=3.13`, following SPEC 0, and CI tests 3.13 and 3.14.
+
 [Unreleased]: https://github.com/simonvanlierde/sensebank/commits/main
