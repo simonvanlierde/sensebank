@@ -18,6 +18,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Fixed
 
+- `import-6ss` no longer overwrites a deck and deletes its other group files without asking: it refuses a non-empty directory (exit 2) unless given `--force`.
+- Loading and checking a deck is several times faster: `normalize` is cached and reads use libyaml when PyYAML has it.
 - Group and alias checks no longer treat Japanese words that differ only by a dakuten or handakuten as the same answer (ガラス and カラス, ばす and はす), matching the Six Second Scribbles scorer. Other accents stay optional, so `café` still matches `cafe`.
 
 ### Removed

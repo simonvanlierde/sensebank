@@ -31,6 +31,21 @@ def test_import_check_export(clean_seed: dict[str, Any], tmp_path: Path, capsys:
     capsys.readouterr()
 
 
+def test_import_refuses_a_non_empty_directory_unless_forced(
+    clean_seed: dict[str, Any], tmp_path: Path, capsys: Any
+) -> None:
+    seed = _seed(tmp_path / "seed.yaml", clean_seed)
+    deck = tmp_path / "deck"
+    (deck / "groups").mkdir(parents=True)
+    (deck / "groups" / "mine.yaml").write_text("id: mine\n", encoding="utf-8")
+    assert main(["import-6ss", str(seed), str(deck), "--commit", "abc"]) == 2
+    assert "--force" in capsys.readouterr().err
+    assert (deck / "groups" / "mine.yaml").exists()
+    assert not (deck / "concepts.yaml").exists()
+    assert main(["import-6ss", str(seed), str(deck), "--commit", "abc", "--force"]) == 0
+    assert not (deck / "groups" / "mine.yaml").exists()
+
+
 def test_check_exits_1_on_errors_and_prints_json(defective_seed: dict[str, Any], tmp_path: Path, capsys: Any) -> None:
     seed = _seed(tmp_path / "seed.yaml", defective_seed)
     main(["import-6ss", str(seed), str(tmp_path / "deck"), "--commit", "abc"])

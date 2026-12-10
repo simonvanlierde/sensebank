@@ -75,6 +75,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     imp.add_argument("--quality-tests", type=Path, metavar="FILE",
                      help="6ss test_seed_data_quality.py; its allowlists become deck rules")  # fmt: skip
+    imp.add_argument("--force", action="store_true",
+                     help="import into a non-empty directory, deleting its other group files")  # fmt: skip
     imp.add_argument("--format", choices=("text", "json"), default="text")
     exp = sub.add_parser("export-6ss", help="write a deck directory as a seed_data.yaml",
                          epilog="example: sensebank export-6ss deck/ seed_data.yaml")  # fmt: skip
@@ -156,6 +158,9 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
     if args.command == "import-6ss":
+        if not args.force and args.outdir.is_dir() and any(args.outdir.iterdir()):
+            msg = f"{args.outdir.as_posix()} is not empty; the import would replace its deck files"
+            raise UsageError(msg, "pass --force to replace them, or choose an empty directory")
         seed = load_yaml(args.seed.read_text(encoding="utf-8"))
         rules, shared = read_quality_rules(args.quality_tests) if args.quality_tests else (None, None)
         deck = import_6ss(seed, commit=args.commit or _commit_of(args.seed), rules=rules, shared=shared)
