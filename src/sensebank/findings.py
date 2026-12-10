@@ -15,7 +15,10 @@ import json
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 SCHEMA_VERSION = 1
 CSV_COLUMNS = [
@@ -66,14 +69,26 @@ class Finding:
     fingerprint: str  # short hash of the entry snapshot when the finding was made
 
 
-def to_csv(findings: list[Finding]) -> str:
+def write_rows(rows: Iterable[Mapping[str, str]]) -> str:
+    """The decision CSV for `rows` (dicts keyed by `CSV_COLUMNS`), escaped as the module docstring says."""
     out = io.StringIO()
     writer = csv.DictWriter(out, CSV_COLUMNS, lineterminator="\n")
     writer.writeheader()
-    for f in findings:
-        row = {**asdict(f), "decision": "", "edited": "", "note": ""}
-        writer.writerow({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in row.items()})
+    writer.writerows({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in row.items()} for row in rows)
     return out.getvalue()
+
+
+def read_rows(text: str) -> list[dict[str, str]]:
+    """Undo `write_rows`: one dict per row, with the escaped columns unescaped."""
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    return [
+        {k: unescape_cell(v or "") if k in TEXT_COLUMNS else v or "" for k, v in row.items() if k is not None}
+        for row in reader
+    ]
+
+
+def to_csv(findings: list[Finding]) -> str:
+    return write_rows({**asdict(f), "decision": "", "edited": "", "note": ""} for f in findings)
 
 
 def summary(findings: list[Finding]) -> dict[str, int]:
