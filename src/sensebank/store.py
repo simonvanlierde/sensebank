@@ -25,6 +25,9 @@ from sensebank.model import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+# libyaml's loader parses several times faster; the pure dumper stays, as byte-identical export depends on it.
+_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 DECK_FILE = "deck.yaml"
 CONCEPTS_FILE = "concepts.yaml"
 GROUPS_DIR = "groups"
@@ -35,6 +38,11 @@ def dump_yaml(data: Any) -> str:  # noqa: ANN401
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=120)
 
 
+def load_yaml(text: str) -> Any:  # noqa: ANN401
+    """Parse YAML safely, with libyaml when PyYAML was built with it."""
+    return yaml.load(text, Loader=_LOADER)  # noqa: S506 # a safe loader, C or pure Python
+
+
 def _read(path: Path) -> Any:  # noqa: ANN401
     try:
         text = path.read_text(encoding="utf-8")
@@ -43,7 +51,7 @@ def _read(path: Path) -> Any:  # noqa: ANN401
             line = text.count("\n", 0, bad.start()) + 1
             msg = f"{path}:{line}: holds U+{ord(bad.group()):04X}, a line break or control character"
             raise DeckError(msg)
-        return yaml.safe_load(text)
+        return load_yaml(text)
     except (OSError, yaml.YAMLError) as err:
         msg = f"cannot read {path}: {err}"
         raise DeckError(msg) from err

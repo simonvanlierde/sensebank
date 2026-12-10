@@ -22,7 +22,7 @@ from sensebank.model import Deck, DeckError
 from sensebank.request import request
 from sensebank.review import UsageError, read_proposals, review_sheet
 from sensebank.sixss import export_6ss, import_6ss, read_quality_rules
-from sensebank.store import load_deck, save_deck
+from sensebank.store import load_deck, load_yaml, save_deck
 
 if TYPE_CHECKING:
     from typing import NoReturn
@@ -156,7 +156,7 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
     if args.command == "import-6ss":
-        seed = yaml.safe_load(args.seed.read_text(encoding="utf-8"))
+        seed = load_yaml(args.seed.read_text(encoding="utf-8"))
         rules, shared = read_quality_rules(args.quality_tests) if args.quality_tests else (None, None)
         deck = import_6ss(seed, commit=args.commit or _commit_of(args.seed), rules=rules, shared=shared)
         save_deck(deck, args.outdir)
