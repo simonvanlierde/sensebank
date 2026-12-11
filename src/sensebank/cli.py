@@ -19,7 +19,7 @@ from sensebank import apply as applying
 from sensebank import findings as fmt
 from sensebank.check import check_deck
 from sensebank.model import Deck, DeckError
-from sensebank.request import request
+from sensebank.request import TEMPLATE, request
 from sensebank.review import UsageError, read_proposals, review_sheet
 from sensebank.sixss import export_6ss, import_6ss, read_quality_rules
 from sensebank.store import load_deck, save_deck
@@ -173,7 +173,9 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
     if args.command == "request":
         deck = load_deck(args.deck)
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
-        _emit(args, request(deck, args.locale, args.group), {"groups": len(groups)})
+        own = args.deck / TEMPLATE
+        template = own.read_bytes() if own.is_file() else None
+        _emit(args, request(deck, args.locale, args.group, template), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))

@@ -32,6 +32,8 @@ $example_id,aliases,alias one; alias two,"dropped X: means something else"
 - `field` is `label` or `aliases`.
 - For `aliases`, `proposed` is the **complete new list**, separated by "; ". Write `$none` to
   remove every alias. For `label`, it is the new label.
+- Where the $language column says (missing), the concept has no $language entry yet: propose a
+  `label` row for it, and an `aliases` row if people would type other words for it.
 - One row per field you change. Keep the note short. Return nothing else in the CSV block.
 
 There are $groups groups and $concepts concepts.
