@@ -32,7 +32,7 @@ def test_readme_walkthrough(tmp_path: Path, capsys: Any) -> None:
         writer.writerows(rows)
 
     assert main(["apply", str(deck), str(sheet), "--dry-run"]) == 0
-    assert main(["apply", str(deck), str(sheet), "--reviewer", "Ada Example"]) == 0
+    assert main(["apply", str(deck), str(sheet), "--reviewer", "orcid:0000-0002-1825-0097"]) == 0
     capsys.readouterr()
     assert main(["check", str(deck)]) == 0
 

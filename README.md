@@ -50,7 +50,7 @@ Open `decisions.csv` and write `accept` in the `decision` column. Then preview t
 uvx --from git+https://github.com/simonvanlierde/sensebank sensebank apply examples/household decisions.csv --dry-run
 ```
 
-Drop `--dry-run` and add `--reviewer <your name>` to write the deck. `apply` refuses a stale row and any change that
+Drop `--dry-run` and add `--reviewer orcid:<your ORCID iD>` to write the deck. `apply` refuses a stale row and any change that
 creates a new error, and then exits 1.
 
 ## Commands
