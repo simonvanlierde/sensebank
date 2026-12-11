@@ -36,7 +36,7 @@ CSV_COLUMNS = [
 ]
 DECISIONS = ("accept", "reject", "edit", "")
 # Every column but these three is escaped; see docs/decision-csv.md.
-TEXT_COLUMNS = tuple(c for c in CSV_COLUMNS if c not in {"locale", "severity", "fingerprint"})
+ESCAPED_COLUMNS = tuple(c for c in CSV_COLUMNS if c not in {"locale", "severity", "fingerprint"})
 _FORMULA = re.compile(r"'*[=+\-@\t\r]")
 
 
@@ -68,12 +68,12 @@ class Finding:
 
 
 def write_rows(rows: Iterable[Mapping[str, str]]) -> str:
-    """The decision CSV for `rows` (dicts keyed by `CSV_COLUMNS`), escaped as the module docstring says."""
+    """The decision CSV for `rows` (dicts keyed by `CSV_COLUMNS`), escaped as docs/decision-csv.md says."""
     out = io.StringIO()
     # Quote every cell so a spreadsheet keeps leading and trailing spaces.
     writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
-    writer.writerows({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in row.items()} for row in rows)
+    writer.writerows({k: escape_cell(v) if k in ESCAPED_COLUMNS else v for k, v in row.items()} for row in rows)
     return out.getvalue()
 
 
@@ -81,7 +81,7 @@ def read_rows(text: str) -> list[dict[str, str]]:
     """Undo `write_rows`: one dict per row, with the escaped columns unescaped."""
     reader = csv.DictReader(io.StringIO(text, newline=""))
     return [
-        {k: unescape_cell(v or "") if k in TEXT_COLUMNS else v or "" for k, v in row.items() if k is not None}
+        {k: unescape_cell(v or "") if k in ESCAPED_COLUMNS else v or "" for k, v in row.items() if k is not None}
         for row in reader
     ]
 
