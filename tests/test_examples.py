@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sensebank.cli import main
+from sensebank.store import load_deck, save_deck
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -34,3 +35,12 @@ def test_readme_walkthrough(tmp_path: Path, capsys: Any) -> None:
     assert main(["apply", str(deck), str(sheet), "--reviewer", "Ada Example"]) == 0
     capsys.readouterr()
     assert main(["check", str(deck)]) == 0
+
+
+def test_a_written_deck_keeps_the_formatted_layout(tmp_path: Path) -> None:
+    deck = tmp_path / "household"
+    shutil.copytree(EXAMPLES / "household", deck)
+    save_deck(load_deck(deck), deck)
+    shipped = EXAMPLES / "household"
+    for path in sorted(p for p in shipped.rglob("*.yaml") if p.name != "deck.yaml"):  # save adds deck defaults
+        assert (deck / path.relative_to(shipped)).read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
