@@ -5,7 +5,7 @@ accepted aliases. Every concept scheme becomes a source carrying its version (`o
 labels carry a second source of the scheme, `<source>-hidden`, as a per-word override, so the label kind survives.
 The concept IRI is kept on the concept as its stable id. Concepts marked `owl:deprecated true` are left out.
 
-Groups are the scheme's `skos:Collection`s; a concept in none joins the family of its top `skos:broader` ancestor.
+Groups are the concept schemes, each holding all its concepts, and the `skos:Collection`s.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from rdflib import DCTERMS, OWL, RDF, SKOS, XSD, Literal, URIRef
 
+from sensebank.check import STRAY
 from sensebank.model import QID, SLUG, Concept, Deck, DeckError, Group, Localized, Override, Source, Wikidata
 
 if TYPE_CHECKING:
@@ -105,15 +106,6 @@ def _concept(g: Graph, node: Node, source: Source, hidden: Source, skipped: Coun
     return Concept(deck_id(node), gloss, locales, wikidata, str(node))
 
 
-def _root(g: Graph, node: Node, live: set[Node]) -> Node:
-    """The top ancestor through the first live `skos:broader`, stopping at a cycle."""
-    seen = {node}
-    while up := sorted((b for b in g.objects(node, SKOS.broader) if b in live and b not in seen), key=str):
-        node = up[0]
-        seen.add(node)
-    return node
-
-
 def import_skos(g: Graph, name: str) -> tuple[Deck, dict[str, int]]:
     """The deck for every live concept in `g`, and the counts of what was left out."""
     skipped: Counter[str] = Counter()
@@ -140,24 +132,28 @@ def import_skos(g: Graph, name: str) -> tuple[Deck, dict[str, int]]:
             if entry.overrides:
                 deck.sources.setdefault(hidden.id, hidden)
     deck.locales = sorted({lang for c in deck.concepts for lang in c.locales})
+    # The scheme's own labels are reviewed text: `polycarbonate/ABS blend` and `acrylic (PMMA)` are not typos.
+    deck.rules.symbols = sorted({ch for c in deck.concepts for e in c.locales.values() for ch in e.label} & STRAY)
     deck.groups = _groups(g, live, deck)
     return deck, {k: v for k, v in sorted(skipped.items()) if v}
 
 
 def _groups(g: Graph, live: set[Node], deck: Deck) -> list[Group]:
+    """One group per concept scheme, holding all its concepts, plus one per `skos:Collection`.
+
+    A scheme is the scope of r9lab-vocabulary's rule that one alias names one concept, so the deck's
+    `unique_answers` check catches a clash before export.
+    """
     by_iri = {c.iri: c for c in deck.concepts}
     groups: dict[str, Group] = {}
-    placed: set[str] = set()
+    for concept in deck.concepts:
+        source = deck.sources[next(iter(concept.locales.values())).source]
+        gid = source.id.removeprefix("skos-") or source.id
+        names = {"en": source.name} if "en" in deck.locales else {}
+        groups.setdefault(gid, Group(gid, "scheme", names)).members.append(concept.id)
     for coll in sorted(set(g.subjects(RDF.type, SKOS.Collection)), key=str):
         members = [by_iri[str(m)].id for m in sorted(g.objects(coll, SKOS.member), key=str) if m in live]
         if members:
             names = {lang: texts[0] for lang, texts in _labels(g, coll, SKOS.prefLabel).items() if lang in deck.locales}
             groups[deck_id(coll)] = Group(deck_id(coll), "collection", names, members)
-            placed.update(members)
-    for concept in deck.concepts:
-        if concept.id in placed:
-            continue
-        root = by_iri[str(_root(g, URIRef(concept.iri), live))]
-        group = groups.setdefault(root.id, Group(root.id, "family", {k: e.label for k, e in root.locales.items()}))
-        group.members.append(concept.id)
     return sorted(groups.values(), key=lambda grp: grp.id)

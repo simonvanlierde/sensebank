@@ -15,11 +15,13 @@ Every verdict becomes one log line, rejected and unsure ones included, in `<laye
 An accepted verdict adds an `accepted` row to `<layer>/<lang>.yaml` and an unsure one a `proposed` row; a reject
 removes the candidate's row. Within one batch the last verdict on a candidate decides its row.
 A source licensed CC BY-SA 4.0 goes only to the `kaikki` layer; a CC0 source to `wikidata` when its url is on
-wikidata.org and to `curated` otherwise. Any other licence has no layer and is refused.
+wikidata.org and to `curated` otherwise. Any other licence has no layer and is refused, and so is a Wiktionary or
+kaikki.org word (by source url or `source_id`) headed for a CC0 layer: a mislabelled source cannot launder it.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from functools import cache
@@ -46,6 +48,7 @@ PASSED_ON = (
     "author_id", "mapping_tool", "mapping_tool_version", "confidence", "prompt_sha256", "reviewer_label", "comment",
 )  # fmt: skip
 BATCH = re.compile(r"[a-z0-9][a-z0-9-]*")
+WIKTIONARY = re.compile(r"(https?://([a-z.]+\.)?(wiktionary|kaikki)\.org/|(wikt|wiktionary|kaikki):)")
 
 
 class AliasError(ValueError):
@@ -113,6 +116,9 @@ def _log_line(deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[
     if source is None or layer is None:
         msg = f"{where}: source {v['source']!r} is not in the deck or its licence has no alias layer"
         raise AliasError(msg)
+    if layer != "kaikki" and any(WIKTIONARY.match(x) for x in (source.url, v["source_id"])):
+        msg = f"{where}: a Wiktionary word is CC BY-SA 4.0 and goes only to the kaikki layer, not {layer}"
+        raise AliasError(msg)
     entry = concept.locales.get(v["lang"])
     if entry is not None and v["label"].casefold() == entry.label.casefold():
         msg = f"{where}: {v['label']!r} is the entry's label, not an alias"
@@ -177,12 +183,17 @@ def export_aliases(
             _merge(sides[path], line, counts)
     for path, data in sides.items():
         errors += [f"{path}: {e.message}" for e in validator("alias-file").iter_errors(data)]
-        # shortcut: a rewrite drops comments in an existing side file; keep them by hand until one is needed
-        files[path] = dump_yaml(data)
+        # shortcut: only the leading comment block of an existing side file survives a rewrite
+        files[path] = _header(path) + dump_yaml(data)
     if errors:
         raise AliasError("; ".join(errors))
     counts["files"] = len(files)
     return files, counts
+
+
+def _header(path: Path) -> str:
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+    return "".join(itertools.takewhile(lambda line: line.startswith("#"), lines))
 
 
 def _merge(data: dict[str, Any], line: dict[str, Any], counts: dict[str, int]) -> None:

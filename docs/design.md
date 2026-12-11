@@ -44,7 +44,8 @@ See `src/sensebank/model.py`.
 - **Rules**: `unique_answers` (no answer accepted by two members), `alias_distinct` (no alias equal
   to its label or another alias). `shared_answers` lists `{locale, answer, concepts}` for an
   answer that truly names several members; an allowance that no collision needs is reported.
-  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`.
+  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`, and `symbols`, the punctuation a
+  word may hold without a `stray_text` finding (`import-skos` lists those in the scheme's labels).
 
 ### Validation
 
@@ -194,7 +195,8 @@ native speaker verified it.
   title, licence (`dcterms:license` as an SPDX id where known) and `owl:versionInfo` as the snapshot;
   hidden labels carry the scheme's second source, `<source>-hidden`, as a per-word override, so the
   label kind survives the import. Concepts marked `owl:deprecated true` are skipped. Groups are the
-  `skos:Collection`s; a concept in none joins the family of its top `skos:broader` ancestor. Counts of
+  concept schemes, each with all its concepts (the scope in which r9lab-vocabulary allows one alias
+  one concept), and the `skos:Collection`s. Counts of
   what was left out (deprecated concepts, labels without a language tag, aliases in a language with
   no prefLabel) are printed with the result.
 - **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the
@@ -205,9 +207,10 @@ native speaker verified it.
   row, an unsure verdict a `proposed` row, and a reject removes the candidate's row; the last verdict
   in a batch decides. An accepted word must already be an alias of its deck entry (run `apply` first).
   The source's licence picks the layer: CC BY-SA 4.0 goes only to `kaikki`, CC0 to `wikidata` (a
-  wikidata.org source) or `curated`, and any other licence is refused. Existing side files are merged
-  (their comments are not kept); a log that exists is never rewritten. Every file is checked against
-  the vendored schemas before anything is written.
+  wikidata.org source) or `curated`, and any other licence is refused, as is a Wiktionary or
+  kaikki.org word (by source url or `source_id`) headed for a CC0 layer. Existing side files are
+  merged (only their leading comment block is kept); a log that exists is never rewritten. Every file
+  is checked against the vendored schemas before anything is written.
 - The schemas and the shared fixture are copied unchanged from r9lab-vocabulary;
   `src/sensebank/alias_contract/SOURCE` names the commit and `tests/test_alias_contract.py` checks the
   copies. `tests/test_skos.py` runs r9lab-vocabulary's own alias loader on the exported files when

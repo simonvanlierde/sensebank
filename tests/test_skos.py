@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from rdflib import Graph
 
 from sensebank.aliases import AliasError, export_aliases, read_alias_file, validator, write
+from sensebank.check import check_deck
 from sensebank.cli import main
 from sensebank.skos import import_skos
 from sensebank.store import load_deck, save_deck
@@ -56,7 +57,8 @@ def test_import_keeps_labels_kinds_iris_and_skips_deprecated(tmp_path: Path) -> 
     assert battery.wikidata.qid == "Q267298"
     assert battery.locales["nl"].label == "batterij"
     assert {g.id: (g.kind, g.members) for g in deck.groups} == {
-        "components-c0001": ("family", ["components-c0001", "components-c0002", "components-c0003"]),
+        "components": ("scheme", ["components-c0001", "components-c0002", "components-c0003"]),
+        "materials": ("scheme", ["materials-m0009"]),
         "materials-collection": ("collection", ["materials-m0009"]),
     }
     save_deck(deck, tmp_path / "deck")
@@ -154,8 +156,11 @@ def test_a_later_batch_decides_proposed_rows_and_never_rewrites_a_log(tmp_path: 
     write(export_aliases(deck, verdicts, out, batch="b1", date="2026-12-11")[0])
     with pytest.raises(AliasError, match="written once"):
         export_aliases(deck, verdicts[:1], out, batch="b1", date="2026-12-11")
+    side = out / "wikidata" / "nl.yaml"
+    side.write_text("# reviewed in batch b1\n" + side.read_text(encoding="utf-8"), encoding="utf-8")
     write(export_aliases(deck, [_verdict(label="cel", reviewer_agreement=-1)], out, batch="b2", date="2026-12-11")[0])
-    assert [r["label"] for r in read_alias_file(out / "wikidata" / "nl.yaml")["aliases"]] == ["accu"]
+    assert [r["label"] for r in read_alias_file(side)["aliases"]] == ["accu"]
+    assert side.read_text(encoding="utf-8").startswith("# reviewed in batch b1\nlayer: wikidata\n")
 
 
 @pytest.mark.parametrize(
@@ -164,6 +169,8 @@ def test_a_later_batch_decides_proposed_rows_and_never_rewrites_a_log(tmp_path: 
         ({"label": "batterij"}, "is the entry's label"),
         ({"label": "not applied"}, "apply the review first"),
         ({"source": "skos-nowhere"}, "no alias layer"),
+        ({"source_id": "https://en.wiktionary.org/wiki/accu"}, "only to the kaikki layer"),
+        ({"source": "reviewer", "source_id": "kaikki:accu"}, "only to the kaikki layer"),
         ({"concept": "nope"}, "no concept"),
         ({"reviewer_id": "a person"}, "does not match"),
         ({"extra": 1}, "unknown key"),
@@ -218,7 +225,7 @@ def test_json_output_matches_the_schema(tmp_path: Path, capsys: Any) -> None:
     assert list(validator_.iter_errors(out)) == []
     assert out["counts"] == {
         "concepts": 4,
-        "groups": 2,
+        "groups": 3,
         "deprecated": 1,
         "labels_without_preflabel": 1,
         "untagged_labels": 1,
@@ -230,3 +237,12 @@ def test_json_output_matches_the_schema(tmp_path: Path, capsys: Any) -> None:
     out = json.loads(capsys.readouterr().out)
     assert list(validator_.iter_errors(out)) == []
     assert "apply the review first" in out["errors"][0]["message"]
+
+
+def test_symbols_in_the_scheme_labels_are_not_stray_text() -> None:
+    ttl = """@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<https://example.org/materials/m1> a skos:Concept ; skos:prefLabel "acrylic (PMMA)"@en ;
+    skos:altLabel "PC/ABS"@en, "acrylic;"@en ."""
+    deck, _ = import_skos(Graph().parse(data=ttl, format="turtle"), "t")
+    assert deck.rules.symbols == ["(", ")"]
+    assert [(f.kind, f.target) for f in check_deck(deck)] == [("stray_text", "PC/ABS"), ("stray_text", "acrylic;")]

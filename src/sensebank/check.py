@@ -103,8 +103,9 @@ class _Checker:
         if locale in rules.cjk_locales and word.isascii() and not word.isdigit():
             self.add(group, cid, locale, "ascii_in_cjk", key, word, context=context,
                      message=f"{locale} text should use its own script")  # fmt: skip
-        if word != word.strip() or "  " in word or set(word) & STRAY:
-            fixed = " ".join("".join(" " if ch in STRAY else ch for ch in word).split())
+        stray = STRAY - set(rules.symbols)
+        if word != word.strip() or "  " in word or set(word) & stray:
+            fixed = " ".join("".join(" " if ch in stray else ch for ch in word).split())
             self.add(group, cid, locale, "stray_text", key, word, context=context, message="stray whitespace or symbol",
                      proposed=fixed if fixed != word else "")  # fmt: skip
 

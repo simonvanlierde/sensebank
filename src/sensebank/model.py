@@ -104,6 +104,7 @@ class Rules:
     junk_tokens: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)  # proper names that read the same everywhere
     shared_words: dict[str, list[str]] = field(default_factory=dict)  # loanwords per locale
+    symbols: list[str] = field(default_factory=list)  # punctuation a word may hold, such as a vocabulary's `/`
 
 
 @dataclass
@@ -353,6 +354,7 @@ def rules_from_dict(d: Any) -> Rules:  # noqa: ANN401
             _text(loc, "deck rules: shared_words locale"): _strings(words, f"deck rules: shared_words/{loc}")
             for loc, words in shared.items()
         },
+        symbols=_strings(d.get("symbols"), "deck rules: symbols"),
     )
 
 
