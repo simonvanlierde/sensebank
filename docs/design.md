@@ -173,8 +173,9 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 - **Reviewer**: `--reviewer` (or `SENSEBANK_REVIEWER`) is `orcid:<ORCID>` for a person, `model:<id>` for a
   model. A person without an ORCID sets a placeholder `orcid:` id in `SENSEBANK_REVIEWER` and keeps it. A
   model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: its header holds the
-  template's sha256, which the log records. A model cannot `edit`, as the log would have no author for
-  its words; such a run stops with exit 3 and writes nothing.
+  template's sha256, which the log records. A model may `edit` only to keep some proposed words: it cannot
+  write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
+  nothing written, on a dry run too.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
   up first, or run the same sheet twice; to change one field twice, use two runs.

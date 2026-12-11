@@ -285,6 +285,11 @@ def apply_file(
     outcomes = apply_decisions(deck, rows, source, review)
     lines = log_lines(deck, rows, outcomes, source=source, review=review, reviewer=reviewer, date=date,
                       justification=justification, prompt=sha if model else None)  # fmt: skip
+    if model and (
+        authored := sorted({str(x["object_label"]) for x in lines if x["mapping_justification"] == decisions.AUTHORED})
+    ):
+        msg = f"a model reviewer cannot write words ({', '.join(authored)}): the log would name no author for them"
+        raise DeckError(msg)
     changed = any(o.status == "applied" for o in outcomes)
     if dry_run:
         return outcomes, False, None

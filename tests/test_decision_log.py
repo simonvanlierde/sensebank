@@ -232,7 +232,9 @@ def test_a_model_edit_stops_before_anything_is_written(mined_dir: Path, capsys: 
     assert main(["request", str(mined_dir), "es", "-o", str(prompt)]) == 0
     before = (mined_dir / "concepts.yaml").read_bytes()
     row = _row(mined_dir, "zint", "aliases", "edit", "zinge", edited="zonk")
-    assert _apply(mined_dir, [row], "--proposer", "kaikki-test", "--reviewer", MODEL, "--prompt", str(prompt)) == 3
-    assert "breaks the contract" in capsys.readouterr().err
+    run = ("--proposer", "kaikki-test", "--reviewer", MODEL, "--prompt", str(prompt))
+    assert _apply(mined_dir, [row], *run, "--dry-run") == 3  # caught before anything is judged as written
+    assert _apply(mined_dir, [row], *run) == 3
+    assert "a model reviewer cannot write words (zonk)" in capsys.readouterr().err
     assert (mined_dir / "concepts.yaml").read_bytes() == before
     assert not list((mined_dir / "decisions").glob("*"))
