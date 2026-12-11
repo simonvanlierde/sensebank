@@ -119,8 +119,12 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 
 - **`request DECK LOCALE [--group ID ...] [-o FILE] [--format text|json]`** writes one Markdown prompt: every group's
   concepts in English and the target language, the group rules, the allowed shared answers, and the
-  reply contract. The template is a versioned file, `src/sensebank/prompts/review-request.md`; the
-  first line of the output names it and its sha256 prefix. The prompt asks for reasoning per group
+  reply contract. The template is a versioned file, `src/sensebank/prompts/review-request.md`, written for
+  the word game; a deck that needs another prompt (a materials-and-products scheme, say) keeps its own
+  `review-request.md` in the deck directory, with the same `$deck`, `$language`, `$none`, `$groups`,
+  `$concepts` and `$example_id` placeholders. The first line of the output names the template (`deck` marks
+  the deck's own) and its sha256 prefix. A concept with no entry in the locale still gets an id, with
+  `(missing)` in the target column, so the reply can create it. The prompt asks for reasoning per group
   first and then one short CSV block, not strict JSON, which may lower a small model's judgement. With `--format json`, `-o` is required and stdout holds `{path, counts}`.
 - **Reply (proposal) CSV**: `id,field,proposed,note`. `id` is `<group>:<concept>:<locale>` as printed
   in the prompt, `field` is `label` or `aliases`, and `proposed` is the new label or the complete new
@@ -131,7 +135,10 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   The model cannot supply `source`, `target` or `fingerprint`, and the deck can; that is why this step
   exists. `REPLY` may be `-` for stdin; `--format json` needs `-o` and prints `{path, counts}`. Row id: `<group>:<concept>:<locale>:review_<field>`; `severity` is `info`, or `error` when
   the proposal would be rejected on apply, with the reason in `message`. Unknown ids stay in the sheet
-  as error rows, so nothing vanishes. `decision` is left empty: model agreement is not native
+  as error rows, so nothing vanishes. A row for a locale the concept lacks has `(missing)` as its target
+  and a message starting `new entry`; its checks run with the entry created, an aliases row together with
+  the label row for the same entry. A new entry needs a label row: an aliases row alone fails as
+  `empty_label`. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
 - **`info DECK [--format text|json]`** lists the deck's locales, concept count and groups (id, kind, member count).
 - **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer NAME] [--date D]`** judges rows
@@ -141,6 +148,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   an id that does not name a member of that group's locale entry is rejected (unknown); text already in
   place is skipped (already applied); a fingerprint that no longer matches the current field is
   rejected (stale); a change that creates an error finding is rejected (invalid, with the findings).
+  A row written for a missing entry is stale once someone else creates that entry; an aliases row for a
+  missing entry runs after the other rows, so the label row of the same review creates the entry first.
   These are Veriglot's semantics, implemented separately; extract shared code only after both
   implementations show common behaviour.
 - **Fingerprint** is a hash of the one field a row changes. A label row and an aliases row on one

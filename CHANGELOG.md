@@ -10,6 +10,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 - Deck validation on load, save and import: text fields must be strings (no `yes` becoming `True`), ids and locales must match their patterns, group ids cannot leave the deck directory, and text with line-separator or C1 control characters is refused. Saves are atomic per file with LF line ends.
 - Python development scaffold and [review design](docs/design.md), including the planned CSV and local web review interfaces.
 - Review loop: `sensebank request` writes a versioned Markdown review prompt per locale, `review-sheet` merges the reply into the shared decision CSV, and `apply` applies accepted and edited rows with stale, unknown and group-check rejection, a full per-row report, `--dry-run`, and per-word review provenance.
+- A locale a concept lacks can be reviewed into existence: `request` lists the entry with an id, `review-sheet` marks its rows as new and checks them with the entry created, and `apply` creates it (label row first) through the same group checks, with the review as its source.
+- A deck can keep its own review prompt as `review-request.md` in its directory; `request` uses it instead of the built-in word-game prompt and names it in the header.
 - `--format json` on `import-6ss`, `export-6ss`, `request` and `review-sheet` (`path` and `counts`), `sensebank info` to list a deck's locales and groups, `-` for stdin on `review-sheet` and `apply`, and a committed output JSON Schema (`tests/output.schema.json`) that a test checks against real output.
 
 ### Changed
