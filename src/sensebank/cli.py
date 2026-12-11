@@ -61,7 +61,7 @@ def _commit_of(path: Path) -> str:
 def _parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="sensebank",
-        description="Multilingual word lists with concept context and group rules.",
+        description="Reviewed everyday aliases for formal vocabularies.",
         epilog="exit codes: 0 clean, 1 check found errors or apply rejected rows, 2 usage error, 3 could not run",
     )
     p.add_argument("--version", action="version", version=f"sensebank {_version('sensebank')}")

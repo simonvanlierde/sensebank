@@ -1,7 +1,7 @@
 [project]
 name = "sensebank"
 version = "0.1.0"
-description = "Multilingual word lists with concept context and group rules"
+description = "Reviewed everyday aliases for formal vocabularies"
 readme = "README.md"
 requires-python = ">=3.13"
 authors = [{ name = "Simon van Lierde", email = "code@duinlab.nl" }]

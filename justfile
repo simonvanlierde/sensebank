@@ -157,7 +157,7 @@ repo-settings:
     if [ -f .github/first-release.md ]; then echo "First-release checklist: gh issue create --title 'First release' --body-file .github/first-release.md"; fi
 # Set the GitHub About description and topics from your answers. Keeps existing topics.
 repo-about:
-    gh repo edit --description 'Multilingual word lists with concept context and group rules' --add-topic python
+    gh repo edit --description 'Reviewed everyday aliases for formal vocabularies' --add-topic python
 
 # A repo's own recipes that copier updates never touch. A `local-check` recipe there runs
 # at the end of `just check`.
