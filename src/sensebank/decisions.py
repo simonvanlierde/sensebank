@@ -98,7 +98,6 @@ def verdicts(decision: str, proposed: list[str], edited: list[str]) -> list[tupl
 def write_log(directory: Path, date: str, reviewer: str, lines: list[dict[str, Any]]) -> Path:
     """Number, validate and write `lines` to a new file; an earlier run's file is never touched."""
     folder = directory / LOG_DIR
-    folder.mkdir(exist_ok=True)
     base = f"{date}-{slug(reviewer)}"
     n = 1
     while (folder / f"{base if n == 1 else f'{base}-{n}'}.jsonl").exists():
@@ -109,6 +108,7 @@ def write_log(directory: Path, date: str, reviewer: str, lines: list[dict[str, A
         if errors := [e.message for e in validator().iter_errors(line)]:
             msg = f"decision log line {line['record_id']} breaks the contract: {'; '.join(errors)}"
             raise DeckError(msg)
+    folder.mkdir(exist_ok=True)
     path = folder / f"{stem}.jsonl"
     with path.open("x", encoding="utf-8", newline="\n") as out:
         out.writelines(json.dumps(line, ensure_ascii=False) + "\n" for line in numbered)
