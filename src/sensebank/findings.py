@@ -1,10 +1,7 @@
 """Findings and their report formats. The CSV columns are shared with Veriglot's reviewer decisions.
 
-CSV escaping: a spreadsheet runs a cell that starts with `=`, `+`, `-`, `@`, tab or CR as a formula.
-`to_csv` writes one extra leading `'` in front of such a cell in the text columns (`TEXT_COLUMNS`),
-and also in front of a cell that is already `'` followed by one of those, so the escape round-trips.
-Whatever reads a decision CSV back must call `unescape_cell` on exactly those columns, which strips
-that one `'` and leaves `'s-Hertogenbosch` alone. The id, locale and fingerprint columns are never escaped.
+The decision CSV contract (columns, quoting, escaping) is in docs/decision-csv.md. `write_rows` and
+`read_rows` are its only writer and reader here.
 """
 
 from __future__ import annotations
@@ -38,7 +35,8 @@ CSV_COLUMNS = [
     "note",
 ]
 DECISIONS = ("accept", "reject", "edit", "")
-TEXT_COLUMNS = ("source", "target", "proposed", "edited", "context", "message", "note")
+# Every column but these three is escaped; see docs/decision-csv.md.
+TEXT_COLUMNS = tuple(c for c in CSV_COLUMNS if c not in {"locale", "severity", "fingerprint"})
 _FORMULA = re.compile(r"'*[=+\-@\t\r]")
 
 
@@ -72,7 +70,8 @@ class Finding:
 def write_rows(rows: Iterable[Mapping[str, str]]) -> str:
     """The decision CSV for `rows` (dicts keyed by `CSV_COLUMNS`), escaped as the module docstring says."""
     out = io.StringIO()
-    writer = csv.DictWriter(out, CSV_COLUMNS, lineterminator="\n")
+    # Quote every cell so a spreadsheet keeps leading and trailing spaces.
+    writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
     writer.writerows({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in row.items()} for row in rows)
     return out.getvalue()
