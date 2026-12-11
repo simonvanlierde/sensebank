@@ -16,6 +16,7 @@ from rdflib import Graph
 from sensebank.aliases import AliasError, export_aliases, read_alias_file, validator, write
 from sensebank.check import check_deck
 from sensebank.cli import main
+from sensebank.model import Source
 from sensebank.skos import import_skos
 from sensebank.store import load_deck, save_deck
 
@@ -77,24 +78,18 @@ def _verdict(**kw: Any) -> dict[str, Any]:
 def _reviewed(tmp_path: Path) -> tuple[Path, list[dict[str, Any]]]:
     """The fixture deck after a tiny synthetic review: three accepted words applied, plus a reject and an unsure."""
     deck_dir = _deck(tmp_path)
-    (tmp_path / "deck" / "deck.yaml").write_text(
-        (tmp_path / "deck" / "deck.yaml")
-        .read_text(encoding="utf-8")
-        .replace(
-            "sources:\n",
-            "sources:\n  wikidata: {name: Wikidata, licence: CC0-1.0, url: 'https://www.wikidata.org/'}\n"
-            "  kaikki: {name: Wiktionary via kaikki.org, licence: CC-BY-SA-4.0, url: 'https://kaikki.org/'}\n"
-            "  reviewer: {name: a reviewer, licence: CC0-1.0}\n",
-        ),
-        encoding="utf-8",
-    )
-    concepts = tmp_path / "deck" / "concepts.yaml"
-    text = concepts.read_text(encoding="utf-8")
-    text = text.replace("label: batterij\n      aliases: []", "label: batterij\n      aliases: [accu, accumulator]")
-    text = text.replace(
-        "label: copper\n      aliases:\n      - Cu", "label: copper\n      aliases:\n      - Cu\n      - koper"
-    )
-    concepts.write_text(text, encoding="utf-8")
+    deck = load_deck(deck_dir)
+    deck.sources |= {
+        "wikidata": Source("wikidata", "Wikidata", "CC0-1.0", url="https://www.wikidata.org/"),
+        "kaikki": Source("kaikki", "Wiktionary via kaikki.org", "CC-BY-SA-4.0", url="https://kaikki.org/"),
+        "reviewer": Source("reviewer", "a reviewer", "CC0-1.0"),
+    }
+    battery, copper = deck.concept("components-c0001"), deck.concept("materials-m0009")
+    assert battery is not None
+    assert copper is not None
+    battery.locales["nl"].aliases += ["accu", "accumulator"]
+    copper.locales["en"].aliases.append("koper")
+    save_deck(deck, deck_dir)
     verdicts = [
         _verdict(),
         _verdict(label="accumulator", source="kaikki", source_id="https://en.wiktionary.org/wiki/accumulator",
