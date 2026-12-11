@@ -72,7 +72,7 @@ def read_decisions(text: str) -> list[DecisionRow]:
 
 
 def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of checks readable
-    deck: Deck, row: DecisionRow
+    deck: Deck, row: DecisionRow, source: Source, created: set[tuple[str, str]]
 ) -> tuple[Outcome, tuple[Localized, str, list[str]] | None]:
     """Judge one row; on success the deck is changed and the change returned for provenance."""
 
@@ -94,37 +94,57 @@ def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of 
     ref = parse_row_id(row.id)
     group = next((g for g in deck.groups if ref and g.id == ref.group), None)
     concept = deck.concept(ref.concept) if ref else None
-    entry = concept.locales.get(ref.locale) if concept and ref else None
-    if ref is None or group is None or concept is None or entry is None or concept.id not in group.members:
+    if (
+        ref is None or group is None or concept is None or ref.locale not in deck.locales
+        or concept.id not in group.members
+    ):  # fmt: skip
         return rejected("unknown", f"no review entry {row.id!r} in this deck", text)
+    entry = concept.locales.get(ref.locale)  # None: the row creates the entry
     value = parse_value(ref.field, text)
     if ref.field == "label" and not value:
         return rejected("invalid", "label is empty", text)
-    if value == (entry.label if ref.field == "label" else entry.aliases):
+    if entry and value == (entry.label if ref.field == "label" else entry.aliases):
         return Outcome(row.id, "skipped", "already applied", text=text), None
-    if fingerprint(concept.id, ref.locale, entry, ref.field) != row.fingerprint:
+    seen = None if (concept.id, ref.locale) in created else entry  # as the review saw it
+    if fingerprint(concept.id, ref.locale, seen, ref.field) != row.fingerprint:
         return rejected("stale", "the entry changed after the review", text)
-    old = (entry.label, list(entry.aliases))
-    if problems := try_change(deck, concept.id, ref.locale, ref.field, value, keep=True):
+    old = (entry.label, list(entry.aliases)) if entry else ("", [])
+    if problems := try_change(deck, concept.id, ref.locale, ref.field, value, keep=True, source=source):
         return rejected("invalid", "; ".join(problems), text)
+    if entry is None:
+        created.add((concept.id, ref.locale))
+    entry = concept.locales[ref.locale]
     return Outcome(row.id, "applied", "", text=field_text(entry, ref.field)), (entry, *old)
 
 
+def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
+    ref = parse_row_id(row.id)
+    concept = deck.concept(ref.concept) if ref else None
+    return bool(ref and concept and ref.field == "aliases" and ref.locale not in concept.locales)
+
+
 def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source) -> list[Outcome]:
-    """Apply rows in order to `deck` (in memory). Each row is judged against the text left by earlier rows."""
+    """Apply rows in order to `deck` (in memory). Each row is judged against the text left by earlier rows.
+
+    An aliases row for an entry that does not exist yet waits until the end, so its label row creates the entry
+    first, whatever order the sheet has.
+    """
     outcomes: list[Outcome] = []
-    for row in rows:
-        outcome, change = _decide(deck, row)
+    created: set[tuple[str, str]] = set()
+    for row in sorted(rows, key=lambda r: _creates_aliases(deck, r)):
+        outcome, change = _decide(deck, row, source, created)
         outcomes.append(outcome)
         if change is None:
             continue
+        deck.sources.setdefault(source.id, source)
         entry, old_label, old_aliases = change
+        if entry.source == source.id:  # an entry this review created: its own source covers every word
+            continue
         # New words carry the review source; words that left the entry take their overrides with them.
         for word in {old_label, *old_aliases} - set(entry.words):
             entry.overrides.pop(word, None)
         for word in set(entry.words) - {old_label, *old_aliases}:
             entry.overrides[word] = Override(source=source.id, review="accepted")
-        deck.sources.setdefault(source.id, source)
     return outcomes
 
 

@@ -8,6 +8,7 @@ import io
 import signal
 import subprocess
 import sys
+from collections import Counter
 from importlib.metadata import version as _version
 from itertools import pairwise
 from pathlib import Path
@@ -19,7 +20,7 @@ from sensebank import apply as applying
 from sensebank import findings as fmt
 from sensebank.check import check_deck
 from sensebank.model import Deck, DeckError
-from sensebank.request import request
+from sensebank.request import TEMPLATE, request
 from sensebank.review import UsageError, read_proposals, review_sheet
 from sensebank.sixss import export_6ss, import_6ss, read_quality_rules
 from sensebank.store import load_deck, save_deck
@@ -90,7 +91,8 @@ def _parser() -> argparse.ArgumentParser:
     chk.add_argument("deck", type=Path)
     chk.add_argument("--format", choices=FORMATS, default="text")
     req = sub.add_parser("request", help="write the Markdown review prompt for one locale (no model is called)",
-                         epilog="example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
+                         epilog="DECK/review-request.md, when present, replaces the built-in prompt. "
+                         "example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
     req.add_argument("deck", type=Path)
     req.add_argument("locale")
     req.add_argument("--group", action="append", default=[], metavar="ID", help="only this group (repeatable)")
@@ -173,11 +175,15 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
     if args.command == "request":
         deck = load_deck(args.deck)
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
-        _emit(args, request(deck, args.locale, args.group), {"groups": len(groups)})
+        own = args.deck / TEMPLATE
+        template = own.read_bytes() if own.is_file() else None
+        _emit(args, request(deck, args.locale, args.group, template), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))
-        _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
+        counts: Counter[str] = Counter()
+        text = review_sheet(load_deck(args.deck), proposals, counts)
+        _emit(args, text, {"proposals": len(proposals), **counts})
         return 0
     if args.command == "apply":
         try:
