@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from sensebank.check import _fp, check_deck
-from sensebank.findings import CSV_COLUMNS, TEXT_COLUMNS, escape_cell
+from sensebank.findings import CSV_COLUMNS, write_rows
 from sensebank.model import DeckError, validate_deck
 
 if TYPE_CHECKING:
@@ -233,9 +233,7 @@ def read_proposals(text: str) -> list[dict[str, str]]:
 def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
     """Merge model proposals into the shared decision CSV; every proposal becomes one row."""
     members = {g.id: set(g.members) for g in deck.groups}
-    out = io.StringIO()
-    writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
-    writer.writeheader()
+    rows: list[dict[str, str]] = []
     for p in proposals:
         group, _, rest = p["id"].partition(":")
         concept_id, _, locale = rest.partition(":")
@@ -268,5 +266,5 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
                 "message": "; ".join(problems) or "passes the group checks",
                 "fingerprint": fingerprint(concept_id, locale, entry, field),
             }  # fmt: skip
-        writer.writerow({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in (row | found).items()})
-    return out.getvalue()
+        rows.append(row | found)
+    return write_rows(rows)

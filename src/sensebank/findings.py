@@ -1,10 +1,7 @@
 """Findings and their report formats. The CSV columns are shared with Veriglot's reviewer decisions.
 
-CSV escaping: a spreadsheet runs a cell that starts with `=`, `+`, `-`, `@`, tab or CR as a formula.
-`to_csv` writes one extra leading `'` in front of such a cell in the text columns (`TEXT_COLUMNS`),
-and also in front of a cell that is already `'` followed by one of those, so the escape round-trips.
-Whatever reads a decision CSV back must call `unescape_cell` on exactly those columns, which strips
-that one `'` and leaves `'s-Hertogenbosch` alone. The id, locale and fingerprint columns are never escaped.
+The decision CSV contract (columns, quoting, escaping) is in docs/decision-csv.md. `write_rows` and
+`read_rows` are its only writer and reader here.
 """
 
 from __future__ import annotations
@@ -15,7 +12,10 @@ import json
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 SCHEMA_VERSION = 1
 CSV_COLUMNS = [
@@ -35,7 +35,8 @@ CSV_COLUMNS = [
     "note",
 ]
 DECISIONS = ("accept", "reject", "edit", "")
-TEXT_COLUMNS = ("source", "target", "proposed", "edited", "context", "message", "note")
+# Every column but these three is escaped, a writer's own trailing columns too; see docs/decision-csv.md.
+UNESCAPED_COLUMNS = frozenset({"locale", "severity", "fingerprint"})
 _FORMULA = re.compile(r"'*[=+\-@\t\r]")
 
 
@@ -66,14 +67,30 @@ class Finding:
     fingerprint: str  # short hash of the entry snapshot when the finding was made
 
 
-def to_csv(findings: list[Finding]) -> str:
+def write_rows(rows: Iterable[Mapping[str, str]], columns: list[str] = CSV_COLUMNS) -> str:
+    """The decision CSV for `rows` (dicts keyed by `columns`), escaped as docs/decision-csv.md says.
+
+    `columns` may add columns after `note`; the contract's readers ignore them.
+    """
     out = io.StringIO()
-    writer = csv.DictWriter(out, CSV_COLUMNS, lineterminator="\n")
+    # Quote every cell so a spreadsheet keeps leading and trailing spaces.
+    writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
-    for f in findings:
-        row = {**asdict(f), "decision": "", "edited": "", "note": ""}
-        writer.writerow({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in row.items()})
+    writer.writerows({k: v if k in UNESCAPED_COLUMNS else escape_cell(v) for k, v in row.items()} for row in rows)
     return out.getvalue()
+
+
+def read_rows(text: str) -> list[dict[str, str]]:
+    """Undo `write_rows`: one dict per row, with the escaped columns unescaped."""
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    return [
+        {k: (v or "") if k in UNESCAPED_COLUMNS else unescape_cell(v or "") for k, v in row.items() if k is not None}
+        for row in reader
+    ]
+
+
+def to_csv(findings: list[Finding]) -> str:
+    return write_rows({**asdict(f), "decision": "", "edited": "", "note": ""} for f in findings)
 
 
 def summary(findings: list[Finding]) -> dict[str, int]:
