@@ -285,8 +285,8 @@ def _drop_label_aliases(deck: Deck, proposals: list[dict[str, str]], counts: Cou
     return out
 
 
-def _conflicts(proposals: list[dict[str, str]]) -> dict[int, str]:
-    """By proposal index: what other groups propose for the same concept, locale and field, when it differs.
+def _conflicts(proposals: list[dict[str, str]]) -> dict[tuple[str, str, str], str]:
+    """What other groups propose for the same concept, locale and field, when it differs, by (id, field, proposed).
 
     `apply` takes the first such row and finds the others stale, so the reviewer has to pick one.
     """
@@ -304,7 +304,7 @@ def _conflicts(proposals: list[dict[str, str]]) -> dict[int, str]:
                 if values[j] != values[i]
             )
             if others:
-                out[i] = "; ".join(others)
+                out[proposals[i]["id"], proposals[i]["field"], proposals[i]["proposed"]] = "; ".join(others)
     return out
 
 
@@ -323,7 +323,7 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]], counts: Counter[st
     out = io.StringIO()
     writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
-    for i, p in enumerate(proposals):
+    for p in proposals:
         group, _, rest = p["id"].partition(":")
         concept_id, _, locale = rest.partition(":")
         field = p["field"]
@@ -352,9 +352,9 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]], counts: Counter[st
                 problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
             message = "; ".join(problems) or "passes the group checks"
             severity = "error" if problems else "info"
-            if i in conflicts:
+            if (other := conflicts.get((p["id"], p["field"], p["proposed"]))) is not None:
                 counts["conflicting"] += 1
-                message = f"{message}; another group differs: {conflicts[i]}"
+                message = f"{message}; another group differs: {other}"
                 severity = "error" if problems else "warning"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,
