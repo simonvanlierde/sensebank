@@ -310,3 +310,26 @@ def test_a_vocabulary_deck_gets_its_own_prompt_and_shows_outside_candidates(tmp_
     assert f"| {ident} |" in text
     assert "label: batterie [wd:Q2]; aliases: accu [wd:Q2], pile [wd:Q2] |" in text
     assert "$" not in text
+
+
+def test_an_accepted_pref_replaces_the_earlier_pref_of_its_concept(tmp_path: Path) -> None:
+    deck_dir, _ = _reviewed(tmp_path)
+    out = tmp_path / "aliases"
+    pref = _verdict(label="batterij", predicate_id="skos:prefLabel")
+    write(export_aliases(load_deck(deck_dir), [pref], out, batch="b1", date="2026-12-11")[0])
+    side = out / "wikidata" / "nl.yaml"
+    side.write_text(side.read_text(encoding="utf-8").replace("label: batterij", "label: accupak"), encoding="utf-8")
+    write(export_aliases(load_deck(deck_dir), [pref], out, batch="b2", date="2026-12-11")[0])
+    rows = read_alias_file(side)["aliases"]
+    assert [(r["label"], r["kind"]) for r in rows if r["kind"] == "pref"] == [("batterij", "pref")]
+
+
+def test_request_refuses_candidates_for_no_entry_and_import_a_bad_locale(tmp_path: Path) -> None:
+    deck_dir = tmp_path / "deck"
+    with pytest.raises(SystemExit) as exit_:
+        main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "NL"])
+    assert exit_.value.code == 2
+    assert main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "fr"]) == 0
+    wrong = "components:components-c0002:nl"  # an nl id offered to the fr request
+    (tmp_path / "wd.csv").write_text(f"id,field,proposed,source_id,note\n{wrong},label,batterij,wd:Q2,\n", "utf-8")
+    assert main(["request", str(deck_dir), "fr", "--candidates", str(tmp_path / "wd.csv")]) == 2

@@ -126,7 +126,7 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   `$concepts` and `$example_id` placeholders. `import-skos` puts one there, `prompts/vocabulary-request.md`, which
   asks for a preferred label and aliases picked from outside candidates, with their `source_id`.
   `--candidates FILE` takes those candidates as a reply-format CSV (`id,field,proposed,source_id,note`) and
-  shows them in a fourth column, `label: word [id]; aliases: word [id], ...`. The first line of the output names the template (`deck` marks
+  shows them in a fourth column, `label: word [id]; aliases: word [id], ...`; an id that names no entry of the locale is an error. The first line of the output names the template (`deck` marks
   the deck's own) and its sha256 prefix. A concept with no entry in the locale still gets an id, with
   `(missing)` in the target column, so the reply can create it. The prompt asks for reasoning per group
   first and then one short CSV block, not strict JSON, which may lower a small model's judgement. With `--format json`, `-o` is required and stdout holds `{path, counts}`.

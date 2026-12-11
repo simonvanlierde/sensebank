@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import io
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -64,6 +65,13 @@ def _commit_of(path: Path) -> str:
     return run.stdout.strip() if run.returncode == 0 and run.stdout.strip() else "unknown"
 
 
+def _lang(text: str) -> str:
+    if not re.fullmatch(decisions.contract_schema()["properties"]["label_language"]["pattern"], text):
+        msg = f"{text!r} is not a BCP 47 tag in canonical case, such as nl, fr or en-GB"
+        raise argparse.ArgumentTypeError(msg)
+    return text
+
+
 def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per flag
     p = _Parser(
         prog="sensebank",
@@ -92,7 +100,7 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     sk.add_argument("scheme", type=Path)
     sk.add_argument("outdir", type=Path)
     sk.add_argument("--name", help="deck name (default: the file name without its suffix)")
-    sk.add_argument("--locale", action="append", default=[], metavar="LANG",
+    sk.add_argument("--locale", action="append", default=[], metavar="LANG", type=_lang,
                     help="add a locale to review into, also without labels in it (repeatable)")  # fmt: skip
     sk.add_argument("--format", choices=("text", "json"), default="text")
     ea = sub.add_parser("export-aliases", help="write reviewed aliases as alias side files and their logs",

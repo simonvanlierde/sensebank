@@ -70,6 +70,10 @@ def request(
         raise UsageError(msg)
     picked = [g for g in deck.groups if not groups or g.id in groups]
     shown = None if candidates is None else _candidates(candidates)
+    ids = {entry_id(g.id, m, locale) for g in deck.groups for m in g.members}
+    if shown is not None and (stray := sorted(set(shown) - ids)):
+        msg = f"{len(stray)} candidate id(s) name no {locale} entry in this deck, first {stray[0]!r}"
+        raise UsageError(msg)
     language = LANGUAGES.get(locale, locale)
     text, digest = _template(template)
     concepts = sum(len(g.members) for g in picked)
