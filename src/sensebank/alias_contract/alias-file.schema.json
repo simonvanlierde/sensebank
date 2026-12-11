@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/r9lab/vocabulary/schemas/alias-file.schema.json",
+  "title": "Alias side file",
+  "description": "One language of one alias layer, at vocabulary/aliases/<layer>/<lang>.yaml. See docs/decisions/0011-alias-layers.md. Validate after a JSON round trip, so YAML dates become ISO strings.",
+  "type": "object",
+  "required": ["layer", "license", "aliases"],
+  "additionalProperties": false,
+  "properties": {
+    "layer": {
+      "description": "Where the labels come from. Each layer has exactly one licence.",
+      "enum": ["curated", "wikidata", "kaikki"]
+    },
+    "license": { "$ref": "#/$defs/license" },
+    "aliases": { "type": "array", "items": { "$ref": "#/$defs/alias" } }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "layer": { "enum": ["curated", "wikidata"] } } },
+      "then": {
+        "properties": {
+          "license": { "const": "CC0-1.0" },
+          "aliases": { "items": { "properties": { "source": { "properties": { "license": { "const": "CC0-1.0" } } } } } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "layer": { "const": "kaikki" } } },
+      "then": {
+        "properties": {
+          "license": { "const": "CC-BY-SA-4.0" },
+          "aliases": { "items": { "properties": { "source": { "properties": { "license": { "const": "CC-BY-SA-4.0" } } } } } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "license": {
+      "description": "SPDX id. A new licence needs a new layer and an amended decision record.",
+      "enum": ["CC0-1.0", "CC-BY-SA-4.0"]
+    },
+    "alias": {
+      "type": "object",
+      "required": ["concept", "label", "kind", "lang", "source", "status", "date"],
+      "additionalProperties": false,
+      "properties": {
+        "concept": {
+          "description": "Concept CURIE, <scheme slug>:<id>, as in the SSSOM files.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*:[a-z][0-9]+$"
+        },
+        "label": { "type": "string", "pattern": "^\\S(.*\\S)?$" },
+        "kind": { "description": "alt builds skos:altLabel, hidden builds skos:hiddenLabel.", "enum": ["alt", "hidden"] },
+        "lang": { "description": "BCP 47 tag in canonical case (nl, en-GB, sr-Latn); equals the file name.", "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$" },
+        "source": {
+          "type": "object",
+          "required": ["id", "license"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "description": "CURIE or URL of the entry the label was taken from.", "type": "string", "minLength": 1 },
+            "license": { "$ref": "#/$defs/license" }
+          }
+        },
+        "status": { "description": "Only accepted rows are built into RDF.", "enum": ["accepted", "proposed"] },
+        "reviewer": { "description": "Who accepted the row, as the log's reviewer_id: orcid: for a person, model: for a model.", "type": "string", "pattern": "^(orcid:[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]|model:[A-Za-z0-9._-]+)$" },
+        "date": { "description": "Date of the review, or of the import for a proposed row.", "type": "string", "format": "date" },
+        "record_id": { "description": "The decision-log line that accepted this row, <layer>/<log file stem>/<line number>.", "type": "string", "pattern": "^(curated|wikidata|kaikki)/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+/[1-9][0-9]*$" }
+      },
+      "if": { "properties": { "status": { "const": "accepted" } } },
+      "then": { "required": ["reviewer", "record_id"] }
+    }
+  }
+}

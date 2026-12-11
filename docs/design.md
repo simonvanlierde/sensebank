@@ -31,7 +31,7 @@ read; concepts sit in one file because several groups share a concept (`zint` in
 See `src/sensebank/model.py`.
 
 - **Concept**: `id` (stable, `[a-z0-9_-]`), `gloss` (English), optional `wikidata {qid, review}`,
-  `locales`. A missing Wikidata link never blocks an entry, and a link identifies the concept; it
+  optional `iri` (the concept's IRI in the SKOS scheme it was imported from), `locales`. A missing Wikidata link never blocks an entry, and a link identifies the concept; it
   does not define accepted answers.
 - **Localized** (one concept in one locale): `label`, `aliases` (the other accepted answers),
   `source` (a key of `deck.yaml` `sources`), `review` (`unreviewed`, `accepted`, `rejected`) and
@@ -44,7 +44,8 @@ See `src/sensebank/model.py`.
 - **Rules**: `unique_answers` (no answer accepted by two members), `alias_distinct` (no alias equal
   to its label or another alias). `shared_answers` lists `{locale, answer, concepts}` for an
   answer that truly names several members; an allowance that no collision needs is reported.
-  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`.
+  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`, and `symbols`, the punctuation a
+  word may hold without a `stray_text` finding (`import-skos` lists those in the scheme's labels).
 
 ### Validation
 
@@ -119,8 +120,12 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 
 - **`request DECK LOCALE [--group ID ...] [-o FILE] [--format text|json]`** writes one Markdown prompt: every group's
   concepts in English and the target language, the group rules, the allowed shared answers, and the
-  reply contract. The template is a versioned file, `src/sensebank/prompts/review-request.md`; the
-  first line of the output names it and its sha256 prefix. The prompt asks for reasoning per group
+  reply contract. The template is a versioned file, `src/sensebank/prompts/review-request.md`, written for
+  the word game; a deck that needs another prompt (a materials-and-products scheme, say) keeps its own
+  `review-request.md` in the deck directory, with the same `$deck`, `$language`, `$none`, `$groups`,
+  `$concepts` and `$example_id` placeholders. The first line of the output names the template (`deck` marks
+  the deck's own) and its sha256 prefix. A concept with no entry in the locale still gets an id, with
+  `(missing)` in the target column, so the reply can create it. The prompt asks for reasoning per group
   first and then one short CSV block, not strict JSON, which may lower a small model's judgement. With `--format json`, `-o` is required and stdout holds `{path, counts}`.
 - **Reply (proposal) CSV**: `id,field,proposed,note`. `id` is `<group>:<concept>:<locale>` as printed
   in the prompt, `field` is `label` or `aliases`, and `proposed` is the new label or the complete new
@@ -131,7 +136,10 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   The model cannot supply `source`, `target` or `fingerprint`, and the deck can; that is why this step
   exists. `REPLY` may be `-` for stdin; `--format json` needs `-o` and prints `{path, counts}`. Row id: `<group>:<concept>:<locale>:review_<field>`; `severity` is `info`, or `error` when
   the proposal would be rejected on apply, with the reason in `message`. Unknown ids stay in the sheet
-  as error rows, so nothing vanishes. `decision` is left empty: model agreement is not native
+  as error rows, so nothing vanishes. A row for a locale the concept lacks has `(missing)` as its target
+  and a message starting `new entry`; its checks run with the entry created, an aliases row together with
+  the label row for the same entry. A new entry needs a label row: an aliases row alone fails as
+  `empty_label`. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
 - **`info DECK [--format text|json]`** lists the deck's locales, concept count and groups (id, kind, member count).
 - **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer NAME] [--date D]`** judges rows
@@ -141,6 +149,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   an id that does not name a member of that group's locale entry is rejected (unknown); text already in
   place is skipped (already applied); a fingerprint that no longer matches the current field is
   rejected (stale); a change that creates an error finding is rejected (invalid, with the findings).
+  A row written for a missing entry is stale once someone else creates that entry; an aliases row for a
+  missing entry runs after the other rows, so the label row of the same review creates the entry first.
   These are Veriglot's semantics, implemented separately; extract shared code only after both
   implementations show common behaviour.
 - **Fingerprint** is a hash of the one field a row changes. A label row and an aliases row on one
@@ -174,6 +184,37 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 
 A person's accept is recorded as review `accepted`. That says the person took the proposal, not that a
 native speaker verified it.
+
+## SKOS in, alias side files out
+
+- **`import-skos SCHEME OUTDIR [--name NAME]`** reads a SKOS file (Turtle, or any RDF format rdflib
+  guesses from the suffix) into a deck. Each live concept becomes a concept with its IRI kept as `iri`
+  and the id `<scheme slug>-<local id>` (`components-c0001` for `.../components/c0001`). Each language
+  with a `skos:prefLabel` becomes an entry: the prefLabel is its label and the `altLabel` and
+  `hiddenLabel` in that language are its accepted aliases. Each concept scheme is a source with its
+  title, licence (`dcterms:license` as an SPDX id where known) and `owl:versionInfo` as the snapshot;
+  hidden labels carry the scheme's second source, `<source>-hidden`, as a per-word override, so the
+  label kind survives the import. Concepts marked `owl:deprecated true` are skipped. Groups are the
+  concept schemes, each with all its concepts (the scope in which r9lab-vocabulary allows one alias
+  one concept), and the `skos:Collection`s. Counts of
+  what was left out (deprecated concepts, labels without a language tag, aliases in a language with
+  no prefLabel) are printed with the result.
+- **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the
+  alias-layer format of r9lab-vocabulary's decision 0011: `OUTDIR/<layer>/<lang>.yaml` and one
+  decision log per layer, `OUTDIR/<layer>/decisions/<date>-<SLUG>.jsonl`. `VERDICTS` is JSON Lines,
+  one verdict on one candidate per line; `src/sensebank/aliases.py` lists its keys. Every verdict is
+  logged, rejected (`reviewer_agreement` -1) and unsure (0) ones too. An accept becomes an `accepted`
+  row, an unsure verdict a `proposed` row, and a reject removes the candidate's row; the last verdict
+  in a batch decides. An accepted word must already be an alias of its deck entry (run `apply` first).
+  The source's licence picks the layer: CC BY-SA 4.0 goes only to `kaikki`, CC0 to `wikidata` (a
+  wikidata.org source) or `curated`, and any other licence is refused, as is a Wiktionary or
+  kaikki.org word (by source url or `source_id`) headed for a CC0 layer. Existing side files are
+  merged (only their leading comment block is kept); a log that exists is never rewritten. Every file
+  is checked against the vendored schemas before anything is written.
+- The schemas and the shared fixture are copied unchanged from r9lab-vocabulary;
+  `src/sensebank/alias_contract/SOURCE` names the commit and `tests/test_alias_contract.py` checks the
+  copies. `tests/test_skos.py` runs r9lab-vocabulary's own alias loader on the exported files when
+  `R9LAB_VOCABULARY` names a checkout of it.
 
 ## Simple web review
 
