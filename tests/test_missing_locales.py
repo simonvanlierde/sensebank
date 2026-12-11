@@ -94,7 +94,7 @@ def test_apply_creates_the_entry_with_review_provenance(gap_dir: Path, capsys: A
     entry = glorp.locales["fr"]
     assert (entry.label, entry.aliases) == ("glorpe", ["blobe", "gloupe"])
     prov = deck.provenance("glorp", "fr", "gloupe")
-    assert (prov.source.id, prov.review) == ("review-2026-12-11-reviewer", "accepted")
+    assert (prov.source.id, prov.review) == ("review-2026-12-11-orcid-0000-0002-1825-0097", "accepted")
     assert not [f for f in check_deck(deck) if f.kind == "missing_locale"]
     # rerun: both rows are already applied, nothing changes
     code, outcomes = _accept_all(gap_dir, reply, capsys)
@@ -125,7 +125,7 @@ def test_a_deck_template_replaces_the_built_in_prompt(deck_dir: Path, tmp_path: 
     out = tmp_path / "fr.md"
     assert main(["request", str(deck_dir), "fr", "-o", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
-    assert f"sha256:{hashlib.sha256(template).hexdigest()[:12]}" in text.splitlines()[0]
+    assert f"sha256:{hashlib.sha256(template).hexdigest()}" in text.splitlines()[0]
     assert "materials and products, in French" in text
     assert "word game" not in text
 

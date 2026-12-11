@@ -23,7 +23,7 @@ LANGUAGES = {
 def _template(raw: bytes | None) -> tuple[str, str]:
     raw = raw if raw is not None else (resources.files("sensebank") / "prompts" / TEMPLATE).read_bytes()
     try:
-        return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()[:12]
+        return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
     except UnicodeDecodeError as err:
         msg = f"the deck's {TEMPLATE} is not UTF-8: {err}"
         raise UsageError(msg) from err

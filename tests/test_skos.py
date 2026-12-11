@@ -65,13 +65,25 @@ def test_import_keeps_labels_kinds_iris_and_skips_deprecated(tmp_path: Path) -> 
     assert load_deck(tmp_path / "deck") == deck
 
 
+LICENCES = {"wikidata": "CC0-1.0", "kaikki": "CC-BY-SA-4.0", "reviewer": "CC0-1.0"}
+PROVIDERS = {"wikidata": "https://www.wikidata.org/", "kaikki": "https://kaikki.org/"}
+SHORT = {"concept": "subject_id", "lang": "label_language", "label": "object_label"}
+
+
 def _verdict(**kw: Any) -> dict[str, Any]:
+    """A deck decision-log line as `apply` writes it; `concept`, `lang`, `label` and `kind` are short for its fields."""
     base = {
-        "concept": "components-c0001", "lang": "nl", "label": "accu", "source": "wikidata", "source_id": "wd:Q267298",
-        "mapping_justification": "semapv:MappingChaining", "reviewer_id": "model:example-reviewer",
-        "reviewer_agreement": 1, "review_date": "2026-12-11",
+        "record_id": "2026-12-11-review/1", "subject_id": "components-c0001", "predicate_id": "skos:altLabel",
+        "object_type": "rdfs literal", "object_label": "accu", "label_language": "nl", "source": "wikidata",
+        "source_id": "wd:Q267298", "mapping_justification": "semapv:MappingChaining",
+        "reviewer_id": "model:example-reviewer", "reviewer_agreement": 1, "review_date": "2026-12-11",
     }  # fmt: skip
-    return base | kw
+    if "kind" in kw:
+        kw["predicate_id"] = {"alt": "skos:altLabel", "hidden": "skos:hiddenLabel"}[kw.pop("kind")]
+    line = base | {SHORT.get(k, k): v for k, v in kw.items()}
+    if line["source"] != "reviewer":  # the reviewer's own words name an author instead
+        line["mapping_provider"] = PROVIDERS.get(line["source"], "https://example.org/")
+    return line | {"source_license": LICENCES.get(line["source"], "CC0-1.0")}
 
 
 def _reviewed(tmp_path: Path) -> tuple[Path, list[dict[str, Any]]]:
@@ -114,7 +126,7 @@ def test_export_writes_layers_and_logs_that_match_the_contract(tmp_path: Path) -
     out = tmp_path / "aliases"
     files, counts = export_aliases(load_deck(deck_dir), verdicts, out, batch="b1", date="2026-12-11")
     write(files)
-    assert counts == {"verdicts": 5, "accepted": 3, "proposed": 1, "rejected": 1, "files": 6}
+    assert counts == {"verdicts": 5, "accepted": 3, "proposed": 1, "rejected": 1, "labels_skipped": 0, "files": 6}
     assert sorted(p.relative_to(out).as_posix() for p in files) == [
         "curated/decisions/2026-12-11-b1.jsonl", "curated/en.yaml",
         "kaikki/decisions/2026-12-11-b1.jsonl", "kaikki/nl.yaml",
@@ -170,10 +182,13 @@ def test_a_later_batch_decides_proposed_rows_and_never_rewrites_a_log(tmp_path: 
         ({"label": "not applied"}, "apply the review first"),
         ({"source": "skos-nowhere"}, "no alias layer"),
         ({"source_id": "https://en.wiktionary.org/wiki/accu"}, "only to the kaikki layer"),
-        ({"source": "reviewer", "source_id": "kaikki:accu"}, "only to the kaikki layer"),
+        (
+            {"source": "reviewer", "source_id": "kaikki:accu", "author_id": "orcid:0000-0002-1825-0097"},
+            "only to the kaikki layer",
+        ),
         ({"concept": "nope"}, "no concept"),
         ({"reviewer_id": "a person"}, "does not match"),
-        ({"extra": 1}, "unknown key"),
+        ({"extra": 1}, "'extra' was unexpected"),
     ],
 )
 def test_export_refuses_what_the_deck_or_contract_contradicts(tmp_path: Path, change: dict, message: str) -> None:

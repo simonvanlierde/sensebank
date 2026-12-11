@@ -112,6 +112,8 @@ def test_every_command_json_matches_the_schema(defective_seed: dict[str, Any], t
     code, out = _run_json(["apply", str(deck), str(decisions), "--dry-run"], capsys)
     assert code == 0
     assert out["errors"] == []
+    code, out = _run_json(["log-stats", str(deck)], capsys)
+    assert (code, out["lines"], out["pairs"]) == (0, 0, [])
 
 
 def test_json_errors_go_to_stdout_only(tmp_path: Path, capsys: Any) -> None:

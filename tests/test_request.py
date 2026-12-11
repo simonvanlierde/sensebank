@@ -23,7 +23,7 @@ def test_request_renders_groups_ids_rules_and_contract(deck_dir: Path) -> None:
     save_deck(deck, deck_dir)
     text = request(load_deck(deck_dir), "es", [])
     template = (resources.files("sensebank") / "prompts" / "review-request.md").read_bytes()
-    assert f"sha256:{hashlib.sha256(template).hexdigest()[:12]}" in text.splitlines()[0]
+    assert f"sha256:{hashlib.sha256(template).hexdigest()}" in text.splitlines()[0]
     assert "| zoo:glorp:es | glorp (also: blob; gloop) | glorpa (also: blobo) |" in text
     assert "| kitchen:zint:es | zint (also: zinger) | zinta |" in text
     assert "## zoo: Zoo / Zooa" in text

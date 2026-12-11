@@ -1,17 +1,13 @@
 """Write reviewed aliases as alias side files and decision logs (the alias-layer contract, alias_contract/SOURCE).
 
-Input is a verdict file, JSON Lines, one verdict on one candidate per line:
+Input is a deck's decision log, the lines `apply` writes (`decisions.py`): one verdict on one candidate per line,
+`subject_id` the deck concept, `label_language` the deck locale, `source` the deck source whose licence picks the
+layer and whose `url` is the `mapping_provider`, `source_id` the entry the word came from. Verdicts on a label
+(`skos:prefLabel`) are not aliases and are skipped; a verdict on a row `apply` did not apply (`comment` starting
+`not applied`) is logged but changes no side file.
 
-- `concept`, `lang`: the deck concept id and the deck locale of the entry
-- `label`, `kind` (`alt`, the default, or `hidden`)
-- `source`: the deck source that proposed it; its licence picks the layer and its `url` is the `mapping_provider`
-- `source_id`: the entry the word came from (a Wikidata item, a Wiktionary page)
-- `reviewer_agreement` (1 accept, -1 reject, 0 unsure), `reviewer_id` (`orcid:` or `model:`), `review_date`
-- `mapping_justification`: how the proposer found it (a SEMAPV term), kept as the proposer gave it
-- optional: `author_id`, `mapping_tool`, `mapping_tool_version`, `confidence`, `prompt_sha256`, `reviewer_label`,
-  `comment`
-
-Every verdict becomes one log line, rejected and unsure ones included, in `<layer>/decisions/<date>-<batch>.jsonl`.
+Every other verdict becomes one log line, rejected and unsure ones included, in
+`<layer>/decisions/<date>-<batch>.jsonl`.
 An accepted verdict adds an `accepted` row to `<layer>/<lang>.yaml` and an unsure one a `proposed` row; a reject
 removes the candidate's row. Within one batch the last verdict on a candidate decides its row.
 A source licensed CC BY-SA 4.0 goes only to the `kaikki` layer; a CC0 source to `wikidata` when its url is on
@@ -31,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from jsonschema import Draft202012Validator
 
+from sensebank import decisions
 from sensebank.store import dump_yaml
 
 if TYPE_CHECKING:
@@ -40,10 +37,7 @@ if TYPE_CHECKING:
 
 CONTRACT = Path(__file__).parent / "alias_contract"
 PREDICATES = {"alt": "skos:altLabel", "hidden": "skos:hiddenLabel"}
-REQUIRED = (
-    "concept", "lang", "label", "source", "source_id", "reviewer_agreement", "reviewer_id", "review_date",
-    "mapping_justification",
-)  # fmt: skip
+NOT_APPLIED = "not applied"
 PASSED_ON = (
     "author_id", "mapping_tool", "mapping_tool_version", "confidence", "prompt_sha256", "reviewer_label", "comment",
 )  # fmt: skip
@@ -99,17 +93,21 @@ def read_verdicts(text: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _log_line(deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[dict[str, Any]]]) -> tuple[str, dict]:
-    """The decision-log line for verdict `v` and its layer; raises AliasError on anything the deck contradicts."""
-    if unknown := sorted(set(v) - {*REQUIRED, "kind", *PASSED_ON}):
-        msg = f"{where}: unknown key(s) {', '.join(unknown)}"
+def _log_line(
+    deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[dict[str, Any]]]
+) -> tuple[str, dict] | None:
+    """The contract's log line for deck-log line `v` and its layer, None for a label verdict.
+
+    Raises AliasError on a line that is no deck-log line, or on anything the deck contradicts.
+    """
+    if errors := [e.message for e in decisions.validator().iter_errors(v)]:
+        msg = f"{where}: {'; '.join(errors)}"
         raise AliasError(msg)
-    if missing := [k for k in REQUIRED if k not in v]:
-        msg = f"{where}: missing {', '.join(missing)}"
-        raise AliasError(msg)
-    concept = deck.concept(v["concept"])
+    if v["predicate_id"] not in PREDICATES.values():
+        return None
+    concept = deck.concept(v["subject_id"])
     if concept is None or not concept.iri:
-        msg = f"{where}: no concept {v['concept']!r} with an IRI in the deck (import it with import-skos)"
+        msg = f"{where}: no concept {v['subject_id']!r} with an IRI in the deck (import it with import-skos)"
         raise AliasError(msg)
     source = deck.sources.get(v["source"])
     layer = layer_of(source) if source else None
@@ -119,12 +117,14 @@ def _log_line(deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[
     if layer != "kaikki" and any(WIKTIONARY.match(x) for x in (source.url, v["source_id"])):
         msg = f"{where}: a Wiktionary word is CC BY-SA 4.0 and goes only to the kaikki layer, not {layer}"
         raise AliasError(msg)
-    entry = concept.locales.get(v["lang"])
-    if entry is not None and v["label"].casefold() == entry.label.casefold():
-        msg = f"{where}: {v['label']!r} is the entry's label, not an alias"
+    label, lang = v["object_label"], v["label_language"]
+    entry = concept.locales.get(lang)
+    if entry is not None and label.casefold() == entry.label.casefold():
+        msg = f"{where}: {label!r} is the entry's label, not an alias"
         raise AliasError(msg)
-    if v["reviewer_agreement"] == 1 and (entry is None or v["label"] not in entry.aliases):
-        msg = f"{where}: accepted {v['label']!r} is not an alias of {concept.id}/{v['lang']}; apply the review first"
+    applied = not v.get("comment", "").startswith(NOT_APPLIED)
+    if applied and v["reviewer_agreement"] == 1 and (entry is None or label not in entry.aliases):
+        msg = f"{where}: accepted {label!r} is not an alias of {concept.id}/{lang}; apply the review first"
         raise AliasError(msg)
     scheme = deck.sources.get(entry.source) if entry else None
     line = {
@@ -132,10 +132,10 @@ def _log_line(deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[
         "subject_id": curie(concept.iri),
         "subject_label": concept.locales["en"].label if "en" in concept.locales else concept.gloss,
         "subject_source_version": scheme.snapshot if scheme else "",
-        "predicate_id": PREDICATES.get(v.get("kind", "alt"), v.get("kind")),
+        "predicate_id": v["predicate_id"],
         "object_type": "rdfs literal",
-        "object_label": v["label"],
-        "label_language": canonical_lang(v["lang"]),
+        "object_label": label,
+        "label_language": canonical_lang(lang),
         "source_id": v["source_id"],
         "source_license": source.licence,
         "mapping_justification": v["mapping_justification"],
@@ -163,13 +163,16 @@ def export_aliases(
     layers: dict[str, list[dict[str, Any]]] = {}
     stem = f"{date}-{batch}"
     errors: list[str] = []
+    counts = {"verdicts": len(verdicts), "accepted": 0, "proposed": 0, "rejected": 0, "labels_skipped": 0}
     for n, v in enumerate(verdicts, 1):
-        layer, line = _log_line(deck, v, f"verdicts line {n}", layers)
+        if (found := _log_line(deck, v, f"verdicts line {n}", layers)) is None:
+            counts["labels_skipped"] += 1
+            continue
+        layer, line = found
         line["record_id"] = f"{layer}/{stem}/{len(layers[layer])}"
         errors += [f"verdicts line {n}: {e.message}" for e in validator("alias-decision").iter_errors(line)]
     files: dict[Path, str] = {}
     sides: dict[Path, dict[str, Any]] = {}
-    counts = {"verdicts": len(verdicts), "accepted": 0, "proposed": 0, "rejected": 0}
     for layer, lines in sorted(layers.items()):
         log = out / layer / "decisions" / f"{stem}.jsonl"
         if log.exists():
@@ -198,6 +201,9 @@ def _header(path: Path) -> str:
 
 def _merge(data: dict[str, Any], line: dict[str, Any], counts: dict[str, int]) -> None:
     """Apply one verdict to a side file's rows: accept or keep proposed in place, or drop on reject."""
+    if line.get("comment", "").startswith(NOT_APPLIED):
+        counts["not_applied"] = counts.get("not_applied", 0) + 1
+        return
     kind = "hidden" if line["predicate_id"] == PREDICATES["hidden"] else "alt"
     key = (line["subject_id"], line["object_label"], kind)
     rows = [r for r in data["aliases"] if (r["concept"], r["label"], r["kind"]) != key]

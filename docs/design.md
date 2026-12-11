@@ -142,7 +142,7 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   `empty_label`. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
 - **`info DECK [--format text|json]`** lists the deck's locales, concept count and groups (id, kind, member count).
-- **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer NAME] [--date D]`** judges rows
+- **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer ID] [--proposer SOURCE] [--justification TERM] [--prompt FILE] [--date D]`** judges rows
   in order (`DECISIONS` may be `-` for stdin) and writes `concepts.yaml` and `deck.yaml` once, only when a row applied. Every row gets an
   outcome: `reject` is skipped (declined); empty is skipped (undecided); another value is rejected
   (invalid decision); `accept` without `proposed` or `edit` without `edited` is rejected (invalid);
@@ -163,9 +163,18 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   whitespace other than single spaces and no `;` (the alias separator). Errors the deck already had never block an unrelated fix. A
   swap between two entries (an answer moves from one card to another) must therefore list the entry
   that gives the answer up first; a rejected row is fixed by running the same sheet again.
-- **Provenance**: each word an applied row adds gets a per-word override with review `accepted` and a
-  source `review-<date>-<reviewer>` (name `review <date> <reviewer>`, licence `unspecified`, because a
-  model reply has no licence of its own). Words that leave the entry lose their override.
+- **Provenance**: each word an applied row adds gets a per-word override with review `accepted` and the
+  source it came from: `--proposer`, a source already in `deck.yaml` with its licence and an http(s) url,
+  so an accepted CC BY-SA candidate stays CC BY-SA. A word the reviewer wrote (`edit` text that was not
+  proposed), and every word when there is no `--proposer`, gets the source `review-<date>-<reviewer>`
+  (name `review <date> <reviewer>`, licence `unspecified`). The reviewer is in the decision log, not in the
+  word's source. Words that leave the entry lose their override; a word whose source and review equal its
+  entry's needs none.
+- **Reviewer**: `--reviewer` (or `SENSEBANK_REVIEWER`) is `orcid:<ORCID>` for a person, `model:<id>` for a
+  model. A person without an ORCID sets a placeholder `orcid:` id in `SENSEBANK_REVIEWER` and keeps it. A
+  model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: its header holds the
+  template's sha256, which the log records. A model cannot `edit`, as the log would have no author for
+  its words; such a run stops with exit 3 and writes nothing.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
   up first, or run the same sheet twice; to change one field twice, use two runs.
@@ -185,6 +194,32 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 A person's accept is recorded as review `accepted`. That says the person took the proposal, not that a
 native speaker verified it.
 
+### Decision log
+
+Every `apply` that is not a dry run writes one new file, `DECK/decisions/<date>-<reviewer slug>.jsonl`
+(`-2`, `-3` and on for a second run of the same reviewer on the same day; a log is never edited). It
+holds one line per candidate word and rater, accepted, rejected and undecided alike, also for rows
+that were not applied (stale, invalid, already applied), with `comment: not applied: <reason>` on a
+rejected row. A candidate is a proposed word the sheet's `target` did not already show; a row that only
+removes words has none, and a word no deck can hold (odd whitespace, `;`) is none.
+
+Lines follow the alias-decision contract shared with r9lab-vocabulary, vendored unchanged in
+`src/sensebank/alias_contract/` (its `SOURCE` names the commit). Field names are SSSOM 1.1 slots:
+`reviewer_agreement` is 1 accept, -1 reject, 0 undecided; `mapping_justification` is how the proposer
+found the candidate (`--justification`, a SEMAPV term), or `semapv:ManualMappingCuration` for a word the
+reviewer wrote; `source` is the key of the word's deck source and `source_license` its licence;
+`source_id` and `mapping_provider` are that source's url, and `source_id` and `author_id` the reviewer's
+ORCID when the reviewer is the source; `prompt_sha256` is set for a model reviewer. A deck's log relaxes
+four fields tied to the vocabulary tree: `record_id` is `<log stem>/<line>`, `subject_id` the concept id,
+`source_license` any licence, and a label row's verdict is `skos:prefLabel`; it adds the required
+`source`. Each line is checked before anything is written. This log is the input of `export-aliases`.
+
+A second rater decides on a copy of the same sheet and runs `apply` with their own `--reviewer`; their
+verdicts become a new file, even where the first rater's changes make the rows already applied or stale.
+`log-stats DECK [--format text|json]` counts lines per rater and, for each pair of raters, the candidates
+both judged (a rater's latest line counts), how many verdicts agree, and Cohen's kappa over the three
+verdicts (null when both raters used one verdict only).
+
 ## SKOS in, alias side files out
 
 - **`import-skos SCHEME OUTDIR [--name NAME]`** reads a SKOS file (Turtle, or any RDF format rdflib
@@ -201,9 +236,10 @@ native speaker verified it.
   no prefLabel) are printed with the result.
 - **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the
   alias-layer format of r9lab-vocabulary's decision 0011: `OUTDIR/<layer>/<lang>.yaml` and one
-  decision log per layer, `OUTDIR/<layer>/decisions/<date>-<SLUG>.jsonl`. `VERDICTS` is JSON Lines,
-  one verdict on one candidate per line; `src/sensebank/aliases.py` lists its keys. Every verdict is
-  logged, rejected (`reviewer_agreement` -1) and unsure (0) ones too. An accept becomes an `accepted`
+  decision log per layer, `OUTDIR/<layer>/decisions/<date>-<SLUG>.jsonl`. `VERDICTS` is a deck
+  decision log as `apply` writes it (see Decision log), or several concatenated. Label verdicts are
+  skipped, and a verdict on a row `apply` did not apply is logged but changes no side file. Every other
+  verdict is logged, rejected (`reviewer_agreement` -1) and unsure (0) ones too. An accept becomes an `accepted`
   row, an unsure verdict a `proposed` row, and a reject removes the candidate's row; the last verdict
   in a batch decides. An accepted word must already be an alias of its deck entry (run `apply` first).
   The source's licence picks the layer: CC BY-SA 4.0 goes only to `kaikki`, CC0 to `wikidata` (a

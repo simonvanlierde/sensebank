@@ -11,15 +11,18 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Literal
 
+from sensebank import decisions
 from sensebank.findings import envelope, unescape_cell
 from sensebank.model import DeckError, Override, Source
 from sensebank.review import (
+    MISSING,
     UsageError,
     field_text,
     fingerprint,
     parse_row_id,
     parse_value,
     try_change,
+    word_problems,
 )
 from sensebank.store import CONCEPTS_FILE, DECK_FILE, GROUPS_DIR, load_deck, save_deck
 
@@ -41,6 +44,7 @@ class DecisionRow:
     decision: str
     proposed: str = ""
     edited: str = ""
+    target: str = ""  # the field as the sheet saw it; words already there are not candidates
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,7 @@ def read_decisions(text: str) -> list[DecisionRow]:
             r["decision"] or "",
             unescape_cell(r.get("proposed") or ""),
             unescape_cell(r.get("edited") or ""),
+            unescape_cell(r.get("target") or ""),
         )
         for r in reader
     ]
@@ -123,29 +128,91 @@ def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
     return bool(ref and concept and ref.field == "aliases" and ref.locale not in concept.locales)
 
 
-def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source) -> list[Outcome]:
-    """Apply rows in order to `deck` (in memory). Each row is judged against the text left by earlier rows.
+def _words(field: str, text: str) -> list[str]:
+    value = parse_value(field, text)
+    return [value] if isinstance(value, str) else value
+
+
+def candidates(row: DecisionRow) -> list[str]:
+    """The proposed words the sheet did not already show in the field."""
+    ref = parse_row_id(row.id)
+    if ref is None:
+        return []
+    before = [] if row.target in {"", MISSING} else _words(ref.field, row.target)
+    # A word no deck can hold (odd whitespace, `;`) is no candidate; its row is rejected as invalid.
+    return [w for w in _words(ref.field, row.proposed) if w and w not in before and not word_problems(w)]
+
+
+def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review: Source | None = None) -> list[Outcome]:
+    """Apply rows to `deck` (in memory); outcomes come in sheet order. Each row sees the text left by earlier rows.
 
     An aliases row for an entry that does not exist yet waits until the end, so its label row creates the entry
-    first, whatever order the sheet has.
+    first, whatever order the sheet has. A new word keeps `source`, where the candidates came from, unless the
+    reviewer wrote it (`edit` text that was not proposed): then `review` is its source.
     """
-    outcomes: list[Outcome] = []
+    review = review or source
+    outcomes: dict[int, Outcome] = {}
     created: set[tuple[str, str]] = set()
-    for row in sorted(rows, key=lambda r: _creates_aliases(deck, r)):
+    for i, row in sorted(enumerate(rows), key=lambda ir: _creates_aliases(deck, ir[1])):
         outcome, change = _decide(deck, row, source, created)
-        outcomes.append(outcome)
+        outcomes[i] = outcome
         if change is None:
             continue
-        deck.sources.setdefault(source.id, source)
         entry, old_label, old_aliases = change
-        if entry.source == source.id:  # an entry this review created: its own source covers every word
-            continue
-        # New words carry the review source; words that left the entry take their overrides with them.
-        for word in {old_label, *old_aliases} - set(entry.words):
+        proposed = set(_words(ref.field, row.proposed)) if (ref := parse_row_id(row.id)) else set()
+        for word in {old_label, *old_aliases} - set(entry.words):  # a word that left takes its override along
             entry.overrides.pop(word, None)
         for word in set(entry.words) - {old_label, *old_aliases}:
-            entry.overrides[word] = Override(source=source.id, review="accepted")
-    return outcomes
+            origin = source if word in proposed else review
+            deck.sources.setdefault(origin.id, origin)
+            if origin.id == entry.source and entry.review == "accepted":
+                entry.overrides.pop(word, None)
+            else:
+                entry.overrides[word] = Override(source=origin.id, review="accepted")
+    return [outcomes[i] for i in range(len(rows))]
+
+
+def _entry_id(origin: Source, review: Source, reviewer: str) -> str:
+    """What the contract's `source_id` can name for a word from `origin`: its url, or the reviewer who wrote it."""
+    if origin.url:
+        return origin.url
+    return reviewer if origin is review else origin.id
+
+
+def log_lines(
+    deck: Deck, rows: list[DecisionRow], outcomes: list[Outcome], *, source: Source, review: Source,
+    reviewer: str, date: str, justification: str, prompt: str | None,
+) -> list[dict[str, object]]:  # fmt: skip
+    """One decision-log line per candidate word and row, without record ids, in sheet order."""
+    lines: list[dict[str, object]] = []
+    for row, outcome in zip(rows, outcomes, strict=True):
+        ref = parse_row_id(row.id)
+        if ref is None:
+            continue
+        concept = deck.concept(ref.concept)
+        edited = _words(ref.field, row.edited) if row.edited.strip() else []
+        unapplied = outcome.status == "rejected" and outcome.reason != "invalid decision"
+        for word, verdict, authored in decisions.verdicts(row.decision, candidates(row), edited):
+            origin = review if authored or source is review else source
+            line: dict[str, object] = {
+                "subject_id": ref.concept, "predicate_id": decisions.PREDICATES[ref.field],
+                "object_type": "rdfs literal", "object_label": word, "label_language": ref.locale,
+                "source": origin.id, "source_id": _entry_id(origin, review, reviewer), "source_license": origin.licence,
+                "mapping_justification": decisions.AUTHORED if authored else justification,
+            }  # fmt: skip
+            if concept is not None:
+                line["subject_label"] = concept.gloss
+            if origin is review and reviewer.startswith("orcid:"):
+                line["author_id"] = reviewer
+            if origin.url.startswith(("http://", "https://")):
+                line["mapping_provider"] = origin.url
+            line |= {"reviewer_id": reviewer, "reviewer_agreement": verdict, "review_date": date}
+            if prompt:
+                line["prompt_sha256"] = prompt
+            if unapplied:
+                line["comment"] = f"not applied: {outcome.reason}"
+            lines.append(line)
+    return lines
 
 
 def _snapshot(directory: Path) -> dict[str, bytes]:
@@ -158,41 +225,90 @@ def _snapshot(directory: Path) -> dict[str, bytes]:
     return {n: (directory / n).read_bytes() for n in names}
 
 
+def _check_run(reviewer: str, justification: str, prompt: str | None) -> bool:
+    """Refuse a reviewer id or justification the log cannot hold; True for a model reviewer."""
+    if not decisions.REVIEWER.fullmatch(reviewer):
+        msg = f"reviewer {reviewer!r} must be orcid:<ORCID> for a person or model:<id> for a model"
+        raise UsageError(msg, "set --reviewer or SENSEBANK_REVIEWER")
+    if not decisions.JUSTIFICATION.fullmatch(justification):
+        msg = f"--justification {justification!r} is not a SEMAPV matching term"
+        raise UsageError(msg)
+    if reviewer.startswith("model:") and prompt is None:
+        msg = "a model reviewer needs --prompt, the request file it was given, for the prompt hash"
+        raise UsageError(msg)
+    return reviewer.startswith("model:")
+
+
+def _candidate_source(deck: Deck, proposer: str | None, review: Source, *, model: bool) -> Source:
+    """The deck source named by `proposer`, else the review; refused when the log could name no provider."""
+    if proposer is None:
+        if model:
+            msg = "a model reviewer needs --proposer: the log cannot name it as the author of the candidates"
+            raise UsageError(msg)
+        return review
+    if proposer not in deck.sources:
+        msg = f"--proposer {proposer!r} is not a source of this deck ({', '.join(deck.sources)})"
+        raise UsageError(msg, "add the source, with its licence and url, to deck.yaml first")
+    source = deck.sources[proposer]
+    if not source.url.startswith(("http://", "https://")):
+        msg = f"source {proposer!r} needs an http(s) url: the decision log names it as the mapping provider"
+        raise UsageError(msg)
+    return source
+
+
 def apply_file(
-    directory: Path, rows: list[DecisionRow], *, reviewer: str, date: str, dry_run: bool
-) -> tuple[list[Outcome], bool]:
-    """Load, apply, and save once if anything changed. Returns the outcomes and whether files were written."""
+    directory: Path, rows: list[DecisionRow], *, reviewer: str, date: str, dry_run: bool, proposer: str | None = None,
+    justification: str = decisions.DEFAULT_JUSTIFICATION, prompt: str | None = None,
+) -> tuple[list[Outcome], bool, Path | None]:  # fmt: skip
+    """Load, apply, log every verdict and save once if anything changed.
+
+    `reviewer` is an `orcid:` or `model:` id; a model reviewer needs `prompt`, the request it was given. `proposer`
+    names the deck source the candidates came from; without it the reviewer stands as their source. Returns the
+    outcomes, whether deck files were written, and the log written (None on a dry run or with no verdicts).
+    """
+    model = _check_run(reviewer, justification, prompt)
     try:
         snapshot = _snapshot(directory)
     except OSError as err:
         msg = f"cannot read deck {directory}: {err}"
         raise DeckError(msg) from err
     deck = load_deck(directory)
-    slug = "".join(ch if ch.isalnum() else "-" for ch in reviewer.lower()).strip("-") or "reviewer"
-    source = Source(f"review-{date}-{slug}", f"review {date} {reviewer}", "unspecified", snapshot=date)
-    if (known := deck.sources.get(source.id)) and known.name != source.name:
-        msg = f"source id {source.id!r} already names {known.name!r}; pick another --reviewer or --date"
+    review = Source(f"review-{date}-{decisions.slug(reviewer)}", f"review {date} {reviewer}", "unspecified", date)
+    if (known := deck.sources.get(review.id)) and known.name != review.name:
+        msg = f"source id {review.id!r} already names {known.name!r}; pick another --reviewer or --date"
         raise DeckError(msg)
-    outcomes = apply_decisions(deck, rows, source)
+    source = _candidate_source(deck, proposer, review, model=model)
+    sha = None
+    if prompt is not None and (sha := decisions.prompt_sha256(prompt)) is None:
+        msg = "the --prompt file has no `sensebank request` header with a sha256"
+        raise UsageError(msg)
+    outcomes = apply_decisions(deck, rows, source, review)
+    lines = log_lines(deck, rows, outcomes, source=source, review=review, reviewer=reviewer, date=date,
+                      justification=justification, prompt=sha if model else None)  # fmt: skip
     changed = any(o.status == "applied" for o in outcomes)
-    if changed and not dry_run:
-        if _snapshot(directory) != snapshot:
-            msg = f"{directory} changed on disk while the decisions were checked; nothing written"
-            raise DeckError(msg)
+    if dry_run:
+        return outcomes, False, None
+    if changed and _snapshot(directory) != snapshot:
+        msg = f"{directory} changed on disk while the decisions were checked; nothing written"
+        raise DeckError(msg)
+    # The log goes first: its verdicts hold whether or not the deck save then succeeds.
+    log = decisions.write_log(directory, date, reviewer, lines) if lines else None
+    if changed:
         save_deck(deck, directory)
-    return outcomes, changed and not dry_run
+    return outcomes, changed, log
 
 
-def to_json(outcomes: list[Outcome], *, dry_run: bool, written: bool) -> str:
+def to_json(outcomes: list[Outcome], *, dry_run: bool, written: bool, log: Path | None = None) -> str:
     return envelope("apply", {
         "dry_run": dry_run,
         "written": written,
+        "log": log.as_posix() if log else None,
         "summary": {"applied": 0, "rejected": 0, "skipped": 0} | dict(Counter(o.status for o in outcomes)),
         "outcomes": [asdict(o) for o in outcomes],
     })  # fmt: skip
 
 
-def to_text(outcomes: list[Outcome], *, dry_run: bool, written: bool) -> str:
+def to_text(outcomes: list[Outcome], *, dry_run: bool, written: bool, log: Path | None = None) -> str:
     verb = "would apply" if dry_run else "applied"
     lines = []
     for o in outcomes:
@@ -200,6 +316,6 @@ def to_text(outcomes: list[Outcome], *, dry_run: bool, written: bool) -> str:
         shown = f" -> {o.text}" if o.status == "applied" else (f"  ({o.detail})" if o.detail else "")
         lines.append(f"{label}  {o.id}{shown}")
     counts = Counter(o.status for o in outcomes)
-    tail = "written" if written else "nothing written"
+    tail = ("written" if written else "nothing written") + (f"; log {log.as_posix()}" if log else "")
     lines.append(f"{counts['applied']} {verb}, {counts['rejected']} rejected, {counts['skipped']} skipped ({tail})")
     return "\n".join(lines) + "\n"
