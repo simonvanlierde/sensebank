@@ -250,8 +250,10 @@ verdicts (null when both raters used one verdict only).
 - **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the
   alias-layer format of r9lab-vocabulary's decision 0011: `OUTDIR/<layer>/<lang>.yaml` and one
   decision log per layer, `OUTDIR/<layer>/decisions/<date>-<SLUG>.jsonl`. `VERDICTS` is a deck
-  decision log as `apply` writes it (see Decision log), or several concatenated. Label verdicts are
-  skipped, and a verdict on a row `apply` did not apply is logged but changes no side file. Every other
+  decision log as `apply` writes it (see Decision log), or several concatenated. A label verdict is a
+  `kind: pref` row, a preferred label in a language other than English (the scheme's own); an accepted
+  one must be the entry's label and replaces the concept's earlier pref in that language. English labels
+  and labels from a CC BY-SA source are skipped (`labels_skipped`). A verdict on a row `apply` did not apply is logged but changes no side file. Every other
   verdict is logged, rejected (`reviewer_agreement` -1) and unsure (0) ones too. An accept becomes an `accepted`
   row, an unsure verdict a `proposed` row, and a reject removes the candidate's row; the last verdict
   in a batch decides. An accepted word must already be an alias of its deck entry (run `apply` first).

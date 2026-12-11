@@ -261,3 +261,31 @@ def test_symbols_in_the_scheme_labels_are_not_stray_text() -> None:
     deck, _ = import_skos(Graph().parse(data=ttl, format="turtle"), "t")
     assert deck.rules.symbols == ["(", ")"]
     assert [(f.kind, f.target) for f in check_deck(deck)] == [("stray_text", "PC/ABS"), ("stray_text", "acrylic;")]
+
+
+def test_label_verdicts_become_pref_rows_in_a_cc0_layer_only(tmp_path: Path) -> None:
+    """An nl label verdict is a `kind: pref` row; a share-alike or English label stays out of the side files."""
+    deck_dir, _ = _reviewed(tmp_path)
+    out = tmp_path / "aliases"
+    verdicts = [
+        _verdict(label="batterij", predicate_id="skos:prefLabel"),
+        _verdict(label="accupak", predicate_id="skos:prefLabel", reviewer_agreement=-1),
+        _verdict(label="batterij", predicate_id="skos:prefLabel", source="kaikki", source_id="kaikki:batterij"),
+        _verdict(concept="materials-m0009", lang="en", label="copper", predicate_id="skos:prefLabel"),
+    ]
+    files, counts = export_aliases(load_deck(deck_dir), verdicts, out, batch="b1", date="2026-12-11")
+    write(files)
+    assert (counts["accepted"], counts["rejected"], counts["labels_skipped"]) == (1, 1, 2)
+    rows = read_alias_file(out / "wikidata" / "nl.yaml")["aliases"]
+    assert [(r["label"], r["kind"], r["status"]) for r in rows] == [("batterij", "pref", "accepted")]
+    log = [json.loads(x) for x in (out / "wikidata" / "decisions" / "2026-12-11-b1.jsonl").read_text().splitlines()]
+    assert [(x["object_label"], x["predicate_id"], x["reviewer_agreement"]) for x in log] == [
+        ("batterij", "skos:prefLabel", 1),
+        ("accupak", "skos:prefLabel", -1),
+    ]
+    assert not (out / "kaikki").exists()
+    with pytest.raises(AliasError, match="is not the label of"):
+        export_aliases(
+            load_deck(deck_dir), [_verdict(label="accupak", predicate_id="skos:prefLabel")], out, batch="b2",
+            date="2026-12-11",
+        )  # fmt: skip
