@@ -5,7 +5,7 @@ mobile phone in Dutch, next to a scheme's official labels. The goal is SKOS in a
 every alias and every word keeping its source and license.
 
 Status: the review loop works on decks, which are plain-text YAML word lists (see the [design](docs/design.md)).
-SKOS import and export are not built yet. Word-game decks from Six Second Scribbles are the first demonstration. No
+[Commands](#commands) lists what is built so far. Word-game decks from Six Second Scribbles are the first demonstration. No
 step calls a model.
 
 ## Install
