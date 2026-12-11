@@ -68,7 +68,7 @@ def test_review_sheet_marks_rows_for_a_missing_entry_as_new(gap_dir: Path) -> No
     ("reply", "problem"),
     [
         ("zoo:glorp:fr,label,zinte,\n", "answer_shared"),  # zint's French label, same group
-        ("zoo:glorp:fr,label,glorpe,\nzoo:glorp:fr,aliases,glorpe,\n", "alias_equals_label"),
+        ("zoo:glorp:fr,label,glorpe,\nzoo:glorp:fr,aliases,glorp,\n", "untranslated_alias"),
         ("zoo:glorp:fr,aliases,blobe,\n", "empty_label"),  # an entry cannot start without a label
     ],
 )

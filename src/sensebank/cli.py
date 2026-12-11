@@ -8,6 +8,7 @@ import io
 import signal
 import subprocess
 import sys
+from collections import Counter
 from importlib.metadata import version as _version
 from itertools import pairwise
 from pathlib import Path
@@ -180,7 +181,9 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         return 0
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))
-        _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
+        counts: Counter[str] = Counter()
+        text = review_sheet(load_deck(args.deck), proposals, counts)
+        _emit(args, text, {"proposals": len(proposals), **counts})
         return 0
     if args.command == "apply":
         try:

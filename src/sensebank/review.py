@@ -10,11 +10,13 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from sensebank.check import _fp, check_deck
 from sensebank.findings import CSV_COLUMNS, TEXT_COLUMNS, escape_cell
+from sensebank.match import normalize
 from sensebank.model import DeckError, Localized, Source, validate_deck
 
 if TYPE_CHECKING:
@@ -255,14 +257,73 @@ def read_proposals(text: str) -> list[dict[str, str]]:
     return out
 
 
-def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
-    """Merge model proposals into the shared decision CSV; every proposal becomes one row."""
+LABEL_DROPPED = "label dropped from aliases"
+
+
+def _drop_label_aliases(deck: Deck, proposals: list[dict[str, str]], counts: Counter[str]) -> list[dict[str, str]]:
+    """Proposals with the entry's label taken out of each proposed alias list, noted on the row.
+
+    Models list the label among the aliases; the label alone then means "no other aliases". The label compared
+    against is the one proposed in the same reply, else the entry's own.
+    """
+    new_labels = {p["id"]: p["proposed"] for p in proposals if p["field"] == "label"}
+    out = []
+    for p in proposals:
+        _, _, rest = p["id"].partition(":")
+        concept_id, _, locale = rest.partition(":")
+        concept = deck.concept(concept_id)
+        entry = concept.locales.get(locale) if concept else None
+        label = new_labels.get(p["id"]) or (entry.label if entry else "")
+        if p["field"] == "aliases" and label and p["proposed"].strip() != NONE:
+            aliases = parse_value("aliases", p["proposed"])
+            kept = [a for a in aliases if normalize(a) != normalize(label)]
+            if len(kept) < len(aliases):
+                counts["label_dropped"] += 1
+                note = "; ".join(n for n in (LABEL_DROPPED, p["note"]) if n)
+                p = p | {"proposed": SEPARATOR.join(kept) or NONE, "note": note}  # noqa: PLW2901
+        out.append(p)
+    return out
+
+
+def _conflicts(proposals: list[dict[str, str]]) -> dict[int, str]:
+    """By proposal index: what other groups propose for the same concept, locale and field, when it differs.
+
+    `apply` takes the first such row and finds the others stale, so the reviewer has to pick one.
+    """
+    by_target: dict[tuple[str, str], list[int]] = {}
+    for i, p in enumerate(proposals):
+        _, _, rest = p["id"].partition(":")
+        by_target.setdefault((rest, p["field"]), []).append(i)
+    out = {}
+    for rows in by_target.values():
+        values = {i: parse_value(proposals[i]["field"], proposals[i]["proposed"]) for i in rows}
+        for i in rows:
+            others = sorted(
+                f"{proposals[j]['id'].partition(':')[0]} proposes {proposals[j]['proposed']}"
+                for j in rows
+                if values[j] != values[i]
+            )
+            if others:
+                out[i] = "; ".join(others)
+    return out
+
+
+def review_sheet(deck: Deck, proposals: list[dict[str, str]], counts: Counter[str] | None = None) -> str:
+    """Merge model proposals into the shared decision CSV; every proposal becomes one row.
+
+    `counts` gets `label_dropped` (alias lists that repeated the label) and `conflicting` (rows another group
+    proposes a different value for; marked as warnings).
+    """
+    counts = Counter() if counts is None else counts
+    counts.update(label_dropped=0, conflicting=0)
+    proposals = _drop_label_aliases(deck, proposals, counts)
+    conflicts = _conflicts(proposals)
     new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
     members = {g.id: set(g.members) for g in deck.groups}
     out = io.StringIO()
     writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
-    for p in proposals:
+    for i, p in enumerate(proposals):
         group, _, rest = p["id"].partition(":")
         concept_id, _, locale = rest.partition(":")
         field = p["field"]
@@ -290,9 +351,14 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
             else:
                 problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
             message = "; ".join(problems) or "passes the group checks"
+            severity = "error" if problems else "info"
+            if i in conflicts:
+                counts["conflicting"] += 1
+                message = f"{message}; another group differs: {conflicts[i]}"
+                severity = "error" if problems else "warning"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,
-                "severity": "error" if problems else "info",
+                "severity": severity,
                 "source": english.label if english else concept.gloss,
                 "target": field_text(entry, field) if entry else MISSING,
                 "context": f"group {group}",

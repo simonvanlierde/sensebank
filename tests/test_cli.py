@@ -108,7 +108,7 @@ def test_every_command_json_matches_the_schema(defective_seed: dict[str, Any], t
     reply = tmp_path / "reply.csv"
     reply.write_text("id,field,proposed,note\nzoo:glorp:es:nonsense,label,x,\n", encoding="utf-8")
     code, out = _run_json(["review-sheet", str(deck), str(reply), "-o", str(decisions)], capsys)
-    assert (code, out["counts"]) == (0, {"proposals": 1})
+    assert (code, out["counts"]) == (0, {"proposals": 1, "label_dropped": 0, "conflicting": 0})
     code, out = _run_json(["apply", str(deck), str(decisions), "--dry-run"], capsys)
     assert code == 0
     assert out["errors"] == []
