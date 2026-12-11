@@ -148,6 +148,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   an id that does not name a member of that group's locale entry is rejected (unknown); text already in
   place is skipped (already applied); a fingerprint that no longer matches the current field is
   rejected (stale); a change that creates an error finding is rejected (invalid, with the findings).
+  A row written for a missing entry is stale once someone else creates that entry; an aliases row for a
+  missing entry runs after the other rows, so the label row of the same review creates the entry first.
   These are Veriglot's semantics, implemented separately; extract shared code only after both
   implementations show common behaviour.
 - **Fingerprint** is a hash of the one field a row changes. A label row and an aliases row on one

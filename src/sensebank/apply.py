@@ -72,7 +72,7 @@ def read_decisions(text: str) -> list[DecisionRow]:
 
 
 def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of checks readable
-    deck: Deck, row: DecisionRow, source: Source
+    deck: Deck, row: DecisionRow, source: Source, created: set[tuple[str, str]]
 ) -> tuple[Outcome, tuple[Localized, str, list[str]] | None]:
     """Judge one row; on success the deck is changed and the change returned for provenance."""
 
@@ -105,20 +105,34 @@ def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of 
         return rejected("invalid", "label is empty", text)
     if entry and value == (entry.label if ref.field == "label" else entry.aliases):
         return Outcome(row.id, "skipped", "already applied", text=text), None
-    if fingerprint(concept.id, ref.locale, entry, ref.field) != row.fingerprint:
+    seen = None if (concept.id, ref.locale) in created else entry  # as the review saw it
+    if fingerprint(concept.id, ref.locale, seen, ref.field) != row.fingerprint:
         return rejected("stale", "the entry changed after the review", text)
     old = (entry.label, list(entry.aliases)) if entry else ("", [])
     if problems := try_change(deck, concept.id, ref.locale, ref.field, value, keep=True, source=source):
         return rejected("invalid", "; ".join(problems), text)
+    if entry is None:
+        created.add((concept.id, ref.locale))
     entry = concept.locales[ref.locale]
     return Outcome(row.id, "applied", "", text=field_text(entry, ref.field)), (entry, *old)
 
 
+def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
+    ref = parse_row_id(row.id)
+    concept = deck.concept(ref.concept) if ref else None
+    return bool(ref and concept and ref.field == "aliases" and ref.locale not in concept.locales)
+
+
 def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source) -> list[Outcome]:
-    """Apply rows in order to `deck` (in memory). Each row is judged against the text left by earlier rows."""
+    """Apply rows in order to `deck` (in memory). Each row is judged against the text left by earlier rows.
+
+    An aliases row for an entry that does not exist yet waits until the end, so its label row creates the entry
+    first, whatever order the sheet has.
+    """
     outcomes: list[Outcome] = []
-    for row in rows:
-        outcome, change = _decide(deck, row, source)
+    created: set[tuple[str, str]] = set()
+    for row in sorted(rows, key=lambda r: _creates_aliases(deck, r)):
+        outcome, change = _decide(deck, row, source, created)
         outcomes.append(outcome)
         if change is None:
             continue

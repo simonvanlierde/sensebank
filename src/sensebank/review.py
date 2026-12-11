@@ -65,10 +65,11 @@ def parse_row_id(value: str) -> Ref | None:
 def fingerprint(concept: str, locale: str, entry: Localized | None, field: str) -> str:
     """Hash of the one field a row would change, so a label row and an aliases row on one entry stay independent.
 
-    A missing entry hashes as an empty label with no aliases, so an aliases row still matches once the label row
-    of the same review has created the entry.
+    A missing entry hashes apart from every real entry, so a row written for it is stale once anyone else creates
+    the entry; `apply` treats an entry its own label row created as still missing for that entry's aliases row.
     """
-    entry = entry or Localized("")
+    if entry is None:
+        return _fp(concept, locale, field, None)
     return _fp(concept, locale, field, entry.label if field == "label" else entry.aliases)
 
 

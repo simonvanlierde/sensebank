@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import io
@@ -132,3 +133,32 @@ def test_a_deck_template_replaces_the_built_in_prompt(deck_dir: Path, tmp_path: 
 def test_a_deck_template_with_an_unknown_placeholder_is_a_usage_error(deck_dir: Path) -> None:
     with pytest.raises(UsageError, match="placeholder"):
         request(load_deck(deck_dir), "fr", [], template=b"$deck $nonsense\n")
+
+
+def test_a_hand_made_entry_turns_both_rows_of_an_old_review_stale(gap_dir: Path, capsys: Any) -> None:
+    rows = _sheet(gap_dir, "id,field,proposed,note\nzoo:glorp:fr,label,glorpe,\nzoo:glorp:fr,aliases,blobe,\n")
+    deck = load_deck(gap_dir)
+    deck.concept("glorp").locales["fr"] = copy.deepcopy(deck.concept("zint").locales["fr"])  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    deck.concept("glorp").locales["fr"].label, deck.concept("glorp").locales["fr"].aliases = "glorpo", []  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    save_deck(deck, gap_dir)
+    before = (gap_dir / "concepts.yaml").read_bytes()
+    path = gap_dir.parent / "d.csv"
+    out = io.StringIO()
+    writer = csv.DictWriter(out, list(rows[0]), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows([r | {"decision": "accept"} for r in rows])
+    path.write_text(out.getvalue(), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["apply", str(gap_dir), str(path), "--format", "json"]) == 1
+    outcomes = json.loads(capsys.readouterr().out)["outcomes"]
+    assert [(o["status"], o["reason"]) for o in outcomes] == [("rejected", "stale")] * 2
+    assert (gap_dir / "concepts.yaml").read_bytes() == before
+
+
+def test_a_new_entry_applies_whatever_the_order_of_its_rows(gap_dir: Path, capsys: Any) -> None:
+    reply = "id,field,proposed,note\nzoo:glorp:fr,aliases,blobe,\nzoo:glorp:fr,label,glorpe,\n"
+    assert [r["severity"] for r in _sheet(gap_dir, reply)] == ["info", "info"]
+    code, outcomes = _accept_all(gap_dir, reply, capsys)
+    assert (code, [o["status"] for o in outcomes]) == (0, ["applied", "applied"])
+    entry = load_deck(gap_dir).concept("glorp").locales["fr"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    assert (entry.label, entry.aliases) == ("glorpe", ["blobe"])

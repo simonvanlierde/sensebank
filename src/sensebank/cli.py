@@ -90,7 +90,8 @@ def _parser() -> argparse.ArgumentParser:
     chk.add_argument("deck", type=Path)
     chk.add_argument("--format", choices=FORMATS, default="text")
     req = sub.add_parser("request", help="write the Markdown review prompt for one locale (no model is called)",
-                         epilog="example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
+                         epilog="DECK/review-request.md, when present, replaces the built-in prompt. "
+                         "example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
     req.add_argument("deck", type=Path)
     req.add_argument("locale")
     req.add_argument("--group", action="append", default=[], metavar="ID", help="only this group (repeatable)")
