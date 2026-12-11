@@ -123,7 +123,10 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   reply contract. The template is a versioned file, `src/sensebank/prompts/review-request.md`, written for
   the word game; a deck that needs another prompt (a materials-and-products scheme, say) keeps its own
   `review-request.md` in the deck directory, with the same `$deck`, `$language`, `$none`, `$groups`,
-  `$concepts` and `$example_id` placeholders. The first line of the output names the template (`deck` marks
+  `$concepts` and `$example_id` placeholders. `import-skos` puts one there, `prompts/vocabulary-request.md`, which
+  asks for a preferred label and aliases picked from outside candidates, with their `source_id`.
+  `--candidates FILE` takes those candidates as a reply-format CSV (`id,field,proposed,source_id,note`) and
+  shows them in a fourth column, `label: word [id]; aliases: word [id], ...`. The first line of the output names the template (`deck` marks
   the deck's own) and its sha256 prefix. A concept with no entry in the locale still gets an id, with
   `(missing)` in the target column, so the reply can create it. The prompt asks for reasoning per group
   first and then one short CSV block, not strict JSON, which may lower a small model's judgement. With `--format json`, `-o` is required and stdout holds `{path, counts}`.
@@ -133,7 +136,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   accepted. The reply is untrusted input and is parsed and validated in code. A reply headed
   `id,field,proposed,source_id,note` also names the entry each proposed word came from (a Wikidata QID,
   a Wiktionary page): one id per proposed word separated by `;` (empty where there is none), or one id
-  for all. The built-in prompt shows no candidates yet, so it does not ask for the column.
+  for all. The built-in word-game prompt shows no candidates, so it does not ask for the column; the vocabulary
+  prompt does.
 - **`review-sheet DECK REPLY [-o FILE] [--format text|json]`** merges the reply into the shared decision CSV
   (`id,locale,key,kind,severity,source,target,context,message,proposed,fingerprint,decision,edited,note`).
   The model cannot supply `source`, `target` or `fingerprint`, and the deck can; that is why this step
@@ -235,7 +239,7 @@ verdicts (null when both raters used one verdict only).
 
 ## SKOS in, alias side files out
 
-- **`import-skos SCHEME OUTDIR [--name NAME]`** reads a SKOS file (Turtle, or any RDF format rdflib
+- **`import-skos SCHEME OUTDIR [--name NAME] [--locale LANG ...]`** reads a SKOS file (Turtle, or any RDF format rdflib
   guesses from the suffix) into a deck. Each live concept becomes a concept with its IRI kept as `iri`
   and the id `<scheme slug>-<local id>` (`components-c0001` for `.../components/c0001`). Each language
   with a `skos:prefLabel` becomes an entry: the prefLabel is its label and the `altLabel` and

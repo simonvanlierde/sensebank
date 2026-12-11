@@ -289,3 +289,24 @@ def test_label_verdicts_become_pref_rows_in_a_cc0_layer_only(tmp_path: Path) -> 
             load_deck(deck_dir), [_verdict(label="accupak", predicate_id="skos:prefLabel")], out, batch="b2",
             date="2026-12-11",
         )  # fmt: skip
+
+
+def test_a_vocabulary_deck_gets_its_own_prompt_and_shows_outside_candidates(tmp_path: Path, capsys: Any) -> None:
+    deck_dir = tmp_path / "deck"
+    assert main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "fr", "--locale", "nl"]) == 0
+    assert load_deck(deck_dir).locales == ["en", "fr", "nl"]
+    assert (deck_dir / "review-request.md").read_text(encoding="utf-8").startswith("# Vocabulary review: $deck")
+    group = next(g.id for g in load_deck(deck_dir).groups if "components-c0002" in g.members)
+    ident = f"{group}:components-c0002:fr"
+    (tmp_path / "wd.csv").write_text(
+        f"id,field,proposed,source_id,note\n{ident},label,batterie,wd:Q2,\n{ident},aliases,accu; pile,wd:Q2,\n",
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    assert main(["request", str(deck_dir), "fr", "--candidates", str(tmp_path / "wd.csv")]) == 0
+    text = capsys.readouterr().out
+    assert "template deck review-request.md" in text.splitlines()[0]
+    assert "| id | English | French | Candidates |" in text
+    assert f"| {ident} |" in text
+    assert "label: batterie [wd:Q2]; aliases: accu [wd:Q2], pile [wd:Q2] |" in text
+    assert "$" not in text

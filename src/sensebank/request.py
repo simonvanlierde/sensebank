@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from sensebank.model import Deck, Localized
 
 TEMPLATE = "review-request.md"  # built in, and the name of a deck's own template in its directory
+VOCABULARY_TEMPLATE = "vocabulary-request.md"  # what `import-skos` puts in a vocabulary deck as its own template
 LANGUAGES = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
     "ko": "Korean", "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh-CN": "Chinese (Simplified)",
@@ -40,10 +41,26 @@ def _cell(entry: Localized | None) -> str:
     return _oneline(entry.label + (f" (also: {SEPARATOR.join(entry.aliases)})" if entry.aliases else ""))
 
 
-def request(deck: Deck, locale: str, groups: list[str], template: bytes | None = None) -> str:
+def _candidates(rows: list[dict[str, str]]) -> dict[str, str]:
+    """Candidate words per entry id, as one cell: `label: word [id]; aliases: word [id], word [id]`."""
+    cells: dict[str, list[str]] = {}
+    for row in rows:
+        words = [w for w in row["proposed"].split(SEPARATOR.strip()) if w.strip()]
+        ids = [i.strip() for i in row.get("source_id", "").split(SEPARATOR.strip())]
+        ids = (ids * len(words) if len(ids) == 1 else [*ids, *[""] * len(words)])[: len(words)]  # one id for all
+        shown = ", ".join(w.strip() + (f" [{i}]" if i else "") for w, i in zip(words, ids, strict=True))
+        cells.setdefault(row["id"], []).append(f"{row['field']}: {shown}")
+    return {k: _oneline(SEPARATOR.join(v)) for k, v in cells.items()}
+
+
+def request(
+    deck: Deck, locale: str, groups: list[str], template: bytes | None = None, candidates: list[dict] | None = None
+) -> str:
     """The prompt for `locale`, limited to `groups` (all when empty). The header names the template hash.
 
     `template` is the deck's own prompt (its `review-request.md`); None uses the built-in word-game prompt.
+    `candidates` are proposal rows (`read_proposals`) from an outside source, shown in a Candidates column with
+    their `source_id`, for the reviewer to pick from.
     """
     if locale not in deck.locales:
         msg = f"locale {locale!r} is not in this deck ({', '.join(deck.locales)})"
@@ -52,6 +69,7 @@ def request(deck: Deck, locale: str, groups: list[str], template: bytes | None =
         msg = f"unknown group(s) {', '.join(unknown)} ({', '.join(g.id for g in deck.groups)})"
         raise UsageError(msg)
     picked = [g for g in deck.groups if not groups or g.id in groups]
+    shown = None if candidates is None else _candidates(candidates)
     language = LANGUAGES.get(locale, locale)
     text, digest = _template(template)
     concepts = sum(len(g.members) for g in picked)
@@ -92,7 +110,8 @@ def request(deck: Deck, locale: str, groups: list[str], template: bytes | None =
                 "Allowed shared answers:",
                 *(f'- {s.locale} "{_oneline(s.answer)}": {_oneline(", ".join(s.concepts))}' for s in allowed),
             ]
-        out += ["", f"| id | English | {_oneline(language)} |", "| --- | --- | --- |"]
+        extra = (" Candidates |", " --- |") if shown is not None else ("", "")
+        out += ["", f"| id | English | {_oneline(language)} |{extra[0]}", f"| --- | --- | --- |{extra[1]}"]
         for member in group.members:
             concept = deck.concept(member)
             if concept is None:
@@ -100,6 +119,7 @@ def request(deck: Deck, locale: str, groups: list[str], template: bytes | None =
             english, target = concept.locales.get("en"), concept.locales.get(locale)
             ident = _oneline(entry_id(group.id, concept.id, locale))
             english_cell = _cell(english) if english else _oneline(concept.gloss)
-            out.append(f"| {ident} | {english_cell} | {_cell(target)} |")
+            cell = "" if shown is None else f" {shown.get(ident, '')} |"
+            out.append(f"| {ident} | {english_cell} | {_cell(target)} |{cell}")
         out.append("")
     return "\n".join(out)

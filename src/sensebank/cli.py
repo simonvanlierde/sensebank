@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+from importlib import resources
 from importlib.metadata import version as _version
 from itertools import pairwise
 from pathlib import Path
@@ -21,7 +22,7 @@ from sensebank import decisions
 from sensebank import findings as fmt
 from sensebank.check import check_deck
 from sensebank.model import Deck, DeckError
-from sensebank.request import TEMPLATE, request
+from sensebank.request import TEMPLATE, VOCABULARY_TEMPLATE, request
 from sensebank.review import UsageError, read_proposals, review_sheet
 from sensebank.sixss import export_6ss, import_6ss, read_quality_rules
 from sensebank.store import load_deck, save_deck
@@ -91,6 +92,8 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     sk.add_argument("scheme", type=Path)
     sk.add_argument("outdir", type=Path)
     sk.add_argument("--name", help="deck name (default: the file name without its suffix)")
+    sk.add_argument("--locale", action="append", default=[], metavar="LANG",
+                    help="add a locale to review into, also without labels in it (repeatable)")  # fmt: skip
     sk.add_argument("--format", choices=("text", "json"), default="text")
     ea = sub.add_parser("export-aliases", help="write reviewed aliases as alias side files and their logs",
                         epilog="example: sensebank export-aliases deck/ verdicts.jsonl out/ --batch b1")  # fmt: skip
@@ -114,6 +117,8 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     req.add_argument("deck", type=Path)
     req.add_argument("locale")
     req.add_argument("--group", action="append", default=[], metavar="ID", help="only this group (repeatable)")
+    req.add_argument("--candidates", metavar="FILE",
+                     help="outside candidates to show per entry, a reply-format CSV with source_id")  # fmt: skip
     req.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
     req.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
     sheet = sub.add_parser("review-sheet", help="merge a reviewer's proposal CSV into the shared decision CSV",
@@ -227,7 +232,7 @@ def _log_stats(deck: Path, fmt_: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, C901 # one return per command
+def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915, C901 # one branch per command
     if args.command in ("request", "review-sheet") and args.format == "json" and args.output is None:
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
@@ -252,7 +257,11 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, C901 # one return p
 
         g = Graph().parse(args.scheme, format=guess_format(str(args.scheme)) or "turtle")
         deck, skipped = import_skos(g, args.name or args.scheme.stem)
+        deck.locales = sorted({*deck.locales, *args.locale})
         save_deck(deck, args.outdir)
+        prompt = args.outdir / TEMPLATE
+        if not prompt.exists():  # the word-game prompt does not fit a vocabulary
+            prompt.write_bytes((resources.files("sensebank") / "prompts" / VOCABULARY_TEMPLATE).read_bytes())
         _report(args, args.outdir, {"concepts": len(deck.concepts), "groups": len(deck.groups), **skipped})
         return 0
     if args.command == "export-aliases":
@@ -276,7 +285,8 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, C901 # one return p
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
         own = args.deck / TEMPLATE
         template = own.read_bytes() if own.is_file() else None
-        _emit(args, request(deck, args.locale, args.group, template), {"groups": len(groups)})
+        candidates = read_proposals(_read_input(args.candidates)) if args.candidates else None
+        _emit(args, request(deck, args.locale, args.group, template, candidates), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))
