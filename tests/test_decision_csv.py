@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 from sensebank.apply import read_decisions
-from sensebank.findings import read_rows, write_rows
+from sensebank.findings import CSV_COLUMNS, read_rows, write_rows
 
 FIXTURE = Path(__file__).parent / "fixtures" / "decision-csv.csv"
 # Veriglot commits the same bytes at the same path; change both files and both hashes together.
@@ -36,3 +36,11 @@ def test_decision_csv_fixture_reads_as_the_contract_says() -> None:
 def test_decision_csv_fixture_round_trips_byte_for_byte() -> None:
     text = _text()
     assert write_rows(read_rows(text)) == text
+
+
+def test_a_trailing_column_is_escaped_and_read_back() -> None:
+    row = dict.fromkeys(CSV_COLUMNS, "") | {"id": "x", "source_id": "=Q1"}
+    text = write_rows([row], [*CSV_COLUMNS, "source_id"])
+    assert text.splitlines()[0].endswith('"note","source_id"')
+    assert '"\'=Q1"' in text
+    assert read_rows(text)[0]["source_id"] == "=Q1"

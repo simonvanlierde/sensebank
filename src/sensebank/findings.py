@@ -35,8 +35,8 @@ CSV_COLUMNS = [
     "note",
 ]
 DECISIONS = ("accept", "reject", "edit", "")
-# Every column but these three is escaped; see docs/decision-csv.md.
-ESCAPED_COLUMNS = tuple(c for c in CSV_COLUMNS if c not in {"locale", "severity", "fingerprint"})
+# Every column but these three is escaped, a writer's own trailing columns too; see docs/decision-csv.md.
+UNESCAPED_COLUMNS = frozenset({"locale", "severity", "fingerprint"})
 _FORMULA = re.compile(r"'*[=+\-@\t\r]")
 
 
@@ -67,13 +67,16 @@ class Finding:
     fingerprint: str  # short hash of the entry snapshot when the finding was made
 
 
-def write_rows(rows: Iterable[Mapping[str, str]]) -> str:
-    """The decision CSV for `rows` (dicts keyed by `CSV_COLUMNS`), escaped as docs/decision-csv.md says."""
+def write_rows(rows: Iterable[Mapping[str, str]], columns: list[str] = CSV_COLUMNS) -> str:
+    """The decision CSV for `rows` (dicts keyed by `columns`), escaped as docs/decision-csv.md says.
+
+    `columns` may add columns after `note`; the contract's readers ignore them.
+    """
     out = io.StringIO()
     # Quote every cell so a spreadsheet keeps leading and trailing spaces.
-    writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
-    writer.writerows({k: escape_cell(v) if k in ESCAPED_COLUMNS else v for k, v in row.items()} for row in rows)
+    writer.writerows({k: v if k in UNESCAPED_COLUMNS else escape_cell(v) for k, v in row.items()} for row in rows)
     return out.getvalue()
 
 
@@ -81,7 +84,7 @@ def read_rows(text: str) -> list[dict[str, str]]:
     """Undo `write_rows`: one dict per row, with the escaped columns unescaped."""
     reader = csv.DictReader(io.StringIO(text, newline=""))
     return [
-        {k: unescape_cell(v or "") if k in ESCAPED_COLUMNS else v or "" for k, v in row.items() if k is not None}
+        {k: (v or "") if k in UNESCAPED_COLUMNS else unescape_cell(v or "") for k, v in row.items() if k is not None}
         for row in reader
     ]
 
