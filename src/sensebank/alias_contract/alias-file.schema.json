@@ -29,7 +29,14 @@
       "then": {
         "properties": {
           "license": { "const": "CC-BY-SA-4.0" },
-          "aliases": { "items": { "properties": { "source": { "properties": { "license": { "const": "CC-BY-SA-4.0" } } } } } }
+          "aliases": {
+            "items": {
+              "properties": {
+                "kind": { "not": { "const": "pref" } },
+                "source": { "properties": { "license": { "const": "CC-BY-SA-4.0" } } }
+              }
+            }
+          }
         }
       }
     }
@@ -50,7 +57,7 @@
           "pattern": "^[a-z][a-z0-9-]*:[a-z][0-9]+$"
         },
         "label": { "type": "string", "pattern": "^\\S(.*\\S)?$" },
-        "kind": { "description": "alt builds skos:altLabel, hidden builds skos:hiddenLabel.", "enum": ["alt", "hidden"] },
+        "kind": { "description": "alt builds skos:altLabel, hidden skos:hiddenLabel, pref a skos:prefLabel in a language the scheme YAML does not label: at most one per concept and language, never in the kaikki layer.", "enum": ["alt", "hidden", "pref"] },
         "lang": { "description": "BCP 47 tag in canonical case (nl, en-GB, sr-Latn); equals the file name.", "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$" },
         "source": {
           "type": "object",
