@@ -7,12 +7,12 @@ from importlib import resources
 from string import Template
 from typing import TYPE_CHECKING
 
-from sensebank.review import NONE, SEPARATOR, UsageError, entry_id
+from sensebank.review import MISSING, NONE, SEPARATOR, UsageError, entry_id
 
 if TYPE_CHECKING:
     from sensebank.model import Deck, Localized
 
-TEMPLATE = "review-request.md"
+TEMPLATE = "review-request.md"  # built in, and the name of a deck's own template in its directory
 LANGUAGES = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
     "ko": "Korean", "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh-CN": "Chinese (Simplified)",
@@ -20,9 +20,13 @@ LANGUAGES = {
 }  # fmt: skip
 
 
-def _template() -> tuple[str, str]:
-    raw = (resources.files("sensebank") / "prompts" / TEMPLATE).read_bytes()
-    return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()[:12]
+def _template(raw: bytes | None) -> tuple[str, str]:
+    raw = raw if raw is not None else (resources.files("sensebank") / "prompts" / TEMPLATE).read_bytes()
+    try:
+        return raw.decode("utf-8"), hashlib.sha256(raw).hexdigest()
+    except UnicodeDecodeError as err:
+        msg = f"the deck's {TEMPLATE} is not UTF-8: {err}"
+        raise UsageError(msg) from err
 
 
 def _oneline(text: str) -> str:
@@ -32,12 +36,15 @@ def _oneline(text: str) -> str:
 
 def _cell(entry: Localized | None) -> str:
     if entry is None:
-        return "(missing)"
+        return MISSING
     return _oneline(entry.label + (f" (also: {SEPARATOR.join(entry.aliases)})" if entry.aliases else ""))
 
 
-def request(deck: Deck, locale: str, groups: list[str]) -> str:
-    """The prompt for `locale`, limited to `groups` (all when empty). The header names the template hash."""
+def request(deck: Deck, locale: str, groups: list[str], template: bytes | None = None) -> str:
+    """The prompt for `locale`, limited to `groups` (all when empty). The header names the template hash.
+
+    `template` is the deck's own prompt (its `review-request.md`); None uses the built-in word-game prompt.
+    """
     if locale not in deck.locales:
         msg = f"locale {locale!r} is not in this deck ({', '.join(deck.locales)})"
         raise UsageError(msg)
@@ -46,15 +53,20 @@ def request(deck: Deck, locale: str, groups: list[str]) -> str:
         raise UsageError(msg)
     picked = [g for g in deck.groups if not groups or g.id in groups]
     language = LANGUAGES.get(locale, locale)
-    template, digest = _template()
+    text, digest = _template(template)
     concepts = sum(len(g.members) for g in picked)
     first = next((m for g in picked for m in g.members if deck.concept(m)), "concept")
-    body = Template(template).substitute(
-        deck=_oneline(deck.name), language=_oneline(language), none=NONE, groups=len(picked), concepts=concepts,
-        example_id=entry_id(picked[0].id if picked else "group", first, locale),
-    )  # fmt: skip
+    try:
+        body = Template(text).substitute(
+            deck=_oneline(deck.name), language=_oneline(language), none=NONE, groups=len(picked), concepts=concepts,
+            example_id=entry_id(picked[0].id if picked else "group", first, locale),
+        )  # fmt: skip
+    except (KeyError, ValueError) as err:
+        msg = f"the deck's {TEMPLATE} has an unknown or malformed placeholder: {err}"
+        raise UsageError(msg, "use $deck, $language, $none, $groups, $concepts, $example_id; write $$ for $") from err
     header = (
-        f"<!-- sensebank request; template {TEMPLATE} sha256:{digest}; deck {_oneline(deck.name)}; "
+        f"<!-- sensebank request; template {'deck ' if template is not None else ''}{TEMPLATE} sha256:{digest}; "
+        f"deck {_oneline(deck.name)}; "
         f"locale {_oneline(locale)}; "
         f"groups {','.join(g.id for g in picked)} -->"
     )
@@ -86,7 +98,7 @@ def request(deck: Deck, locale: str, groups: list[str]) -> str:
             if concept is None:
                 continue
             english, target = concept.locales.get("en"), concept.locales.get(locale)
-            ident = _oneline(entry_id(group.id, concept.id, locale)) if target else "(no entry)"
+            ident = _oneline(entry_id(group.id, concept.id, locale))
             english_cell = _cell(english) if english else _oneline(concept.gloss)
             out.append(f"| {ident} | {english_cell} | {_cell(target)} |")
         out.append("")

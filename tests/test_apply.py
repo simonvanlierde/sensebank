@@ -23,7 +23,7 @@ def _tree(directory: Path) -> dict[str, str]:
     return {
         p.relative_to(directory).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(directory.rglob("*"))
-        if p.is_file()
+        if p.is_file() and p.parent.name != "decisions"  # the log has its own tests
     }
 
 
@@ -69,14 +69,14 @@ def _outcomes(capsys: Any) -> list[dict[str, str]]:
 def test_accept_applies_records_provenance_and_is_byte_stable(deck_dir: Path, capsys: Any) -> None:
     before = _tree(deck_dir)
     row = _row(deck_dir, "glorp", "aliases", proposed="blobo; glibber")
-    assert _run(deck_dir, [row], "--reviewer", "Local Model")[0] == 0
+    assert _run(deck_dir, [row])[0] == 0
     [o] = _outcomes(capsys)
     assert (o["status"], o["reason"], o["text"]) == ("applied", "", "blobo; glibber")
     after = _tree(deck_dir)
     assert {k for k in after if after[k] != before.get(k)} == {"concepts.yaml", "deck.yaml"}
     deck = load_deck(deck_dir)
     prov = deck.provenance("glorp", "es", "glibber")
-    assert (prov.source.name, prov.review) == ("review 2026-11-15 Local Model", "accepted")
+    assert (prov.source.name, prov.review) == ("review 2026-11-15 orcid:0000-0002-1825-0097", "accepted")
     assert (
         deck.provenance("glorp", "es", "blobo").source.id == "six-second-scribbles"
     )  # untouched word keeps its source
@@ -258,5 +258,5 @@ def test_a_deck_edited_during_apply_is_not_overwritten(deck_dir: Path, monkeypat
                                     if k in {"id", "fingerprint", "decision", "proposed"}})]  # fmt: skip
     before = _tree(deck_dir)
     with pytest.raises(DeckError, match="changed on disk"):
-        applying.apply_file(deck_dir, rows, reviewer="r", date="2026-11-15", dry_run=False)
+        applying.apply_file(deck_dir, rows, reviewer="orcid:0000-0002-1825-0097", date="2026-11-15", dry_run=False)
     assert _tree(deck_dir) == before

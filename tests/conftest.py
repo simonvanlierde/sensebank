@@ -121,3 +121,9 @@ def deck_dir(clean_seed: dict[str, Any], tmp_path: Path) -> Path:
     directory = tmp_path / "deck"
     save_deck(import_6ss(clean_seed, commit="abc"), directory)
     return directory
+
+
+@pytest.fixture(autouse=True)
+def _reviewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`apply` needs a reviewer id; the tests use the ORCID example id unless they pass `--reviewer`."""
+    monkeypatch.setenv("SENSEBANK_REVIEWER", "orcid:0000-0002-1825-0097")

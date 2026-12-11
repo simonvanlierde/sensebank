@@ -1,0 +1,14 @@
+# Contract fixture: the rows illustrate the format and are not reviewed aliases.
+# A kaikki layer is CC BY-SA 4.0 and is never built into the CC0 graph.
+layer: kaikki
+license: CC-BY-SA-4.0
+aliases:
+  - concept: 'components:c0001'
+    label: accumulateur
+    kind: alt
+    lang: fr
+    source: {id: 'https://en.wiktionary.org/wiki/accumulateur', license: CC-BY-SA-4.0}
+    status: accepted
+    reviewer: 'orcid:0000-0002-1825-0097'
+    date: 2026-12-10
+    record_id: kaikki/2026-12-10-contract/1

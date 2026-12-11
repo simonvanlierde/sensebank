@@ -15,16 +15,19 @@ from typing import TYPE_CHECKING
 
 from sensebank.check import _fp, check_deck
 from sensebank.findings import CSV_COLUMNS, TEXT_COLUMNS, escape_cell
-from sensebank.model import DeckError, validate_deck
+from sensebank.model import DeckError, Localized, Source, validate_deck
 
 if TYPE_CHECKING:
-    from sensebank.model import Deck, Localized
+    from sensebank.model import Deck
 
 FIELDS = ("label", "aliases")
 KIND_PREFIX = "review_"
 NONE = "(none)"  # an empty proposed cell is invalid, so this spells "remove every alias"
 SEPARATOR = "; "
+MISSING = "(missing)"  # the target of a row whose entry does not exist yet
+PENDING = Source("review-pending", "review not yet applied", "unspecified")
 PROPOSAL_COLUMNS = ("id", "field", "proposed", "note")
+SOURCED_COLUMNS = ("id", "field", "proposed", "source_id", "note")  # a reply that names each candidate's entry
 
 
 class UsageError(ValueError):
@@ -60,8 +63,14 @@ def parse_row_id(value: str) -> Ref | None:
     return Ref(parts[0], parts[1], parts[2], parts[3][len(KIND_PREFIX) :])
 
 
-def fingerprint(concept: str, locale: str, entry: Localized, field: str) -> str:
-    """Hash of the one field a row would change, so a label row and an aliases row on one entry stay independent."""
+def fingerprint(concept: str, locale: str, entry: Localized | None, field: str) -> str:
+    """Hash of the one field a row would change, so a label row and an aliases row on one entry stay independent.
+
+    A missing entry hashes apart from every real entry, so a row written for it is stale once anyone else creates
+    the entry; `apply` treats an entry its own label row created as still missing for that entry's aliases row.
+    """
+    if entry is None:
+        return _fp(concept, locale, field, None)
     return _fp(concept, locale, field, entry.label if field == "label" else entry.aliases)
 
 
@@ -138,17 +147,30 @@ def word_problems(value: str | list[str]) -> list[str]:
 
 
 def try_change(
-    deck: Deck, concept_id: str, locale: str, field: str, value: str | list[str], *, keep: bool
+    deck: Deck,
+    concept_id: str,
+    locale: str,
+    field: str,
+    value: str | list[str],
+    *,
+    keep: bool,
+    source: Source = PENDING,
 ) -> list[str]:
-    """Set one field and return why it is not allowed. The change stays only when allowed and `keep`."""
+    """Set one field and return why it is not allowed. The change stays only when allowed and `keep`.
+
+    A locale the concept lacks gets a new entry from `source`, reviewed, which is removed again unless kept.
+    """
     concept = deck.concept(concept_id)
-    entry = concept.locales[locale] if concept else None
-    if entry is None:
+    if concept is None or locale not in deck.locales:
         return [f"no entry {concept_id}/{locale}"]
     if problems := word_problems(value):
         return problems
-    view = scope(deck, concept_id)
+    view = replace(scope(deck, concept_id), sources={source.id: source} | deck.sources)
     before = error_keys(view)
+    created = locale not in concept.locales
+    if created:
+        concept.locales[locale] = Localized("", source=source.id, review="accepted")
+    entry = concept.locales[locale]
     old = (entry.label, list(entry.aliases))
     set_field(entry, field, value)
     try:
@@ -157,8 +179,12 @@ def try_change(
         problems = [str(err)]
     else:
         problems = new_errors(view, before)
-    if problems or not keep:
+    if (problems or not keep) and created:
+        del concept.locales[locale]
+    elif problems or not keep:
         entry.label, entry.aliases = old
+    elif created:  # keep deck locale order, so a saved deck does not depend on review order
+        concept.locales = {loc: concept.locales[loc] for loc in deck.locales if loc in concept.locales}
     return problems
 
 
@@ -183,29 +209,34 @@ def _blocks(text: str) -> list[str]:
 _ROW_ID = re.compile(r"[^:,\s]+:[^:,\s]+:[^:,\s]+")
 
 
-def _proposal_block(candidates: list[str]) -> str | None:
-    """CSV rows without the header from the last proposal block; "" for an empty block (no changes); else None."""
-    chosen = None
+def _proposal_block(candidates: list[str]) -> tuple[str | None, tuple[str, ...]]:
+    """CSV rows without the header from the last proposal block, and its columns.
+
+    The rows are "" for an empty block (no changes) and None when there is no block.
+    """
+    chosen, columns = None, PROPOSAL_COLUMNS
     empty = False
     for block in candidates:
         body = block.lstrip("\ufeff")
         empty = empty or not body.strip()
         first = next(csv.reader(io.StringIO(body)), [])
-        if [h.strip().lower() for h in first] == list(PROPOSAL_COLUMNS):
-            chosen = body.split("\n", 1)[1] if "\n" in body else ""
+        if (header := tuple(h.strip().lower() for h in first)) in {PROPOSAL_COLUMNS, SOURCED_COLUMNS}:
+            chosen, columns = (body.split("\n", 1)[1] if "\n" in body else ""), header
         elif first and _ROW_ID.fullmatch(first[0].strip()):
-            chosen = body
-    return "" if chosen is None and empty else chosen
+            chosen, columns = body, PROPOSAL_COLUMNS
+    return ("" if chosen is None and empty else chosen), columns
 
 
 def read_proposals(text: str) -> list[dict[str, str]]:
     """Rows of the reviewer's reply: the last fenced block headed `id,field,proposed,note`, else the whole text.
 
+    A block headed `id,field,proposed,source_id,note` also names each candidate's entry (see `apply.source_ids`).
+
     Models drift from strict CSV, so a block whose first row is already a proposal id counts as headed, a quoted
     word that opens a note is read leniently, an unquoted comma in the note stays in the note, and an empty block
     means no proposals. An unbalanced quote is still refused: it means a value was cut off.
     """
-    chosen = _proposal_block(_blocks(text) or [text])
+    chosen, columns = _proposal_block(_blocks(text) or [text])
     if chosen is None:
         msg = f"no CSV block with the header {','.join(PROPOSAL_COLUMNS)}"
         raise UsageError(msg)
@@ -220,21 +251,28 @@ def read_proposals(text: str) -> list[dict[str, str]]:
     for fields in rows:
         if not any(f.strip() for f in fields):
             continue
-        head, rest = fields[:3], fields[3:]
-        values = [f.strip() for f in head] + [""] * (3 - len(head)) + [",".join(rest).strip()]
+        fixed = len(columns) - 1  # the note takes the rest
+        head, rest = fields[:fixed], fields[fixed:]
+        values = [f.strip() for f in head] + [""] * (fixed - len(head)) + [",".join(rest).strip()]
         if any("```" in v for v in values):
             msg = "a proposal value contains a code fence; fix the reply"
             raise UsageError(msg)
-        row = dict(zip(PROPOSAL_COLUMNS, values, strict=True))
+        row = {"source_id": ""} | dict(zip(columns, values, strict=True))
         out.append(row | {"field": row["field"].lower()})
     return out
 
 
 def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
-    """Merge model proposals into the shared decision CSV; every proposal becomes one row."""
+    """Merge model proposals into the shared decision CSV; every proposal becomes one row.
+
+    When a proposal names its candidates' entries, the sheet gets a trailing `source_id` column, which the shared
+    contract's readers ignore and `apply` logs.
+    """
+    columns = [*CSV_COLUMNS, "source_id"] if any(p.get("source_id") for p in proposals) else CSV_COLUMNS
+    new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
     members = {g.id: set(g.members) for g in deck.groups}
     out = io.StringIO()
-    writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n", extrasaction="ignore")
     writer.writeheader()
     for p in proposals:
         group, _, rest = p["id"].partition(":")
@@ -242,31 +280,39 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
         field = p["field"]
         concept = deck.concept(concept_id)
         entry = concept.locales.get(locale) if concept else None
-        ok = field in FIELDS and entry is not None and concept_id in members.get(group, set())
+        ok = field in FIELDS and locale in deck.locales and concept_id in members.get(group, set())
         row = dict.fromkeys(CSV_COLUMNS, "") | {
             "locale": locale,
             "key": field,
             "proposed": p["proposed"],
             "note": p["note"],
+            "source_id": p.get("source_id", ""),
         }
         kind = f"{KIND_PREFIX}{field}"
-        if not ok or concept is None or entry is None:
+        if not ok or concept is None:
             found = {"id": f"{p['id']}:{kind}", "kind": kind, "severity": "error", "message": "unknown entry or field"}
         else:
             english = concept.locales.get("en")
-            problems = (
-                try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
-                if p["proposed"]
-                else ["proposed is empty"]
-            )
+            # A new entry's aliases are checked against the label proposed for it in the same reply.
+            label = new_labels.get(p["id"]) if entry is None and field == "aliases" else None
+            if not p["proposed"]:
+                problems = ["proposed is empty"]
+            elif label and not try_change(deck, concept_id, locale, "label", label, keep=True):
+                problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
+                del concept.locales[locale]
+            else:
+                problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
+            message = "; ".join(problems) or "passes the group checks"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,
                 "severity": "error" if problems else "info",
                 "source": english.label if english else concept.gloss,
-                "target": field_text(entry, field),
+                "target": field_text(entry, field) if entry else MISSING,
                 "context": f"group {group}",
-                "message": "; ".join(problems) or "passes the group checks",
+                "message": message if entry else f"new entry; {message}",
                 "fingerprint": fingerprint(concept_id, locale, entry, field),
             }  # fmt: skip
-        writer.writerow({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in (row | found).items()})
+        writer.writerow(
+            {k: escape_cell(v) if k in (*TEXT_COLUMNS, "source_id") else v for k, v in (row | found).items()}
+        )
     return out.getvalue()

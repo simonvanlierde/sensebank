@@ -70,6 +70,7 @@ class Concept:
     gloss: str
     locales: dict[str, Localized] = field(default_factory=dict)
     wikidata: Wikidata | None = None
+    iri: str = ""  # the concept's IRI in the scheme it was imported from; its stable id there
 
 
 @dataclass
@@ -103,6 +104,7 @@ class Rules:
     junk_tokens: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)  # proper names that read the same everywhere
     shared_words: dict[str, list[str]] = field(default_factory=dict)  # loanwords per locale
+    symbols: list[str] = field(default_factory=list)  # punctuation a word may hold, such as a vocabulary's `/`
 
 
 @dataclass
@@ -265,11 +267,13 @@ def concept_from_dict(d: Any) -> Concept:  # noqa: ANN401
         raise DeckError(msg)
     raw = _map(d["locales"] or {}, f"{where}: locales")
     locales = {_text(loc, f"{where}: locale"): _localized(e, f"{where}/{loc}") for loc, e in raw.items()}
-    return Concept(cid, _str(d, "gloss", where), locales, wikidata)
+    return Concept(cid, _str(d, "gloss", where), locales, wikidata, _str(d, "iri", where, ""))
 
 
 def concept_to_dict(c: Concept) -> dict[str, Any]:
     d: dict[str, Any] = {"id": c.id, "gloss": c.gloss}
+    if c.iri:
+        d["iri"] = c.iri
     if c.wikidata:
         d["wikidata"] = {"qid": c.wikidata.qid, "review": c.wikidata.review}
     locales: dict[str, Any] = {}
@@ -350,6 +354,7 @@ def rules_from_dict(d: Any) -> Rules:  # noqa: ANN401
             _text(loc, "deck rules: shared_words locale"): _strings(words, f"deck rules: shared_words/{loc}")
             for loc, words in shared.items()
         },
+        symbols=_strings(d.get("symbols"), "deck rules: symbols"),
     )
 
 

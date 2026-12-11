@@ -1,0 +1,52 @@
+# A small SKOS scheme shaped like r9lab-vocabulary's build output. The concept ids exist there; the
+# Dutch, French and hidden labels are made up for the tests and are not reviewed words.
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix r9-components: <https://w3id.org/r9lab/vocabulary/components/> .
+@prefix r9-materials: <https://w3id.org/r9lab/vocabulary/materials/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+r9-components: a skos:ConceptScheme ;
+    dcterms:title "Component classes"@en ;
+    dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
+    owl:versionInfo "0.1.0" .
+
+r9-materials: a skos:ConceptScheme ;
+    dcterms:title "Material classes"@en ;
+    dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
+    owl:versionInfo "0.1.0" .
+
+r9-components:c0001 a skos:Concept ;
+    skos:inScheme r9-components: ;
+    skos:topConceptOf r9-components: ;
+    skos:prefLabel "battery"@en, "batterij"@nl ;
+    skos:definition "One or more electrochemical cells with a case and terminals."@en ;
+    skos:exactMatch <http://www.wikidata.org/entity/Q267298> .
+
+r9-components:c0002 a skos:Concept ;
+    skos:inScheme r9-components: ;
+    skos:broader r9-components:c0001 ;
+    skos:prefLabel "lithium-ion battery"@en ;
+    skos:altLabel "Li-ion battery"@en, "untagged alias" ;
+    skos:hiddenLabel "lithium ion battery"@en .
+
+r9-components:c0003 a skos:Concept ;
+    skos:inScheme r9-components: ;
+    skos:broader r9-components:c0002 ;
+    skos:prefLabel "lithium-ion cell"@en ;
+    skos:altLabel "cellule"@fr .
+
+r9-components:c0099 a skos:Concept ;
+    skos:inScheme r9-components: ;
+    owl:deprecated "true"^^xsd:boolean ;
+    skos:prefLabel "retired class"@en .
+
+r9-materials:m0009 a skos:Concept ;
+    skos:inScheme r9-materials: ;
+    skos:prefLabel "copper"@en, "cuivre"@fr ;
+    skos:altLabel "Cu"@en .
+
+r9-materials:collection a skos:Collection ;
+    skos:prefLabel "Metals"@en ;
+    skos:member r9-materials:m0009 .

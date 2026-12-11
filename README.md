@@ -18,14 +18,26 @@ uv run sensebank export-6ss deck/ seed_data.yaml           # reproduces the seed
 Six Second Scribbles quality tests as deck rules. Exit codes: 0 clean, 1 errors found,
 2 usage error, 3 could not run.
 
+### SKOS
+
+```sh
+uv run sensebank import-skos r9lab-vocabulary.ttl deck/            # one entry per concept and language
+uv run sensebank export-aliases deck/ deck/decisions/2026-12-11-orcid-0000-0002-1825-0097.jsonl aliases/ --batch nl-1
+```
+
+`import-skos` keeps each concept's IRI, its prefLabel, altLabel and hiddenLabel per language, and skips deprecated
+concepts. `export-aliases` writes reviewed aliases as alias side files, one per layer and language, with a decision log
+per layer that keeps rejected and unsure verdicts; words under a share-alike licence stay in their own layer. See the
+[design](docs/design.md#skos-in-alias-side-files-out).
+
 `sensebank info deck/` lists a deck's locales and groups. `--version` prints the installed package version.
 
 ### JSON output
 
-Every command takes `--format json` (`import-6ss`, `export-6ss`, `info`, `request`, `review-sheet`, `check`, `apply`)
+Every command takes `--format json` (`import-6ss`, `export-6ss`, `import-skos`, `export-aliases`, `info`, `request`, `review-sheet`, `check`, `apply`, `log-stats`)
 and then prints exactly one object on stdout: `schema_version`, `command`, the result, and `errors`, a list of
 `{message, help}` (`help` is null when no fix is known). A run that fails (exit 2 or 3) prints the object with only
-`schema_version`, `command` and `errors`, and stderr stays empty. `import-6ss`, `export-6ss`, `request` and
+`schema_version`, `command` and `errors`, and stderr stays empty. `import-6ss`, `export-6ss`, `import-skos`, `export-aliases`, `request` and
 `review-sheet` report `path` and `counts`; with `--format json`, `request` and `review-sheet` need `-o`, as stdout holds
 the JSON. [tests/output.schema.json](tests/output.schema.json) is the JSON Schema; a test validates real output against
 it. An added field is not a breaking change; a removed or retyped one bumps `schema_version`.
@@ -44,7 +56,8 @@ uv run sensebank request deck/ nl --group animals -o nl.md        # prompt file,
 uv run sensebank review-sheet deck/ reply.md -o decisions.csv     # shared decision columns, decision empty
 # a person fills decision (accept, reject, edit) and edited
 uv run sensebank apply deck/ decisions.csv --dry-run              # every row accounted; exit 1 if any rejected
-uv run sensebank apply deck/ decisions.csv --reviewer "name"      # writes the deck, records provenance
+uv run sensebank apply deck/ decisions.csv --reviewer orcid:0000-0002-1825-0097 --proposer kaikki  # writes the deck and decisions/*.jsonl
+uv run sensebank log-stats deck/                                  # verdicts per rater, agreement between raters
 ```
 
 `apply` rejects stale rows (the field changed since the sheet), unknown ids and any change that

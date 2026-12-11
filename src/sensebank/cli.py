@@ -1,10 +1,11 @@
-"""Command line: import-6ss, export-6ss, info, check, request, review-sheet, apply."""
+"""Command line: import and export decks, check them, and run the review loop (`--help` lists the commands)."""
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import io
+import os
 import signal
 import subprocess
 import sys
@@ -16,10 +17,11 @@ from typing import TYPE_CHECKING, ClassVar
 import yaml
 
 from sensebank import apply as applying
+from sensebank import decisions
 from sensebank import findings as fmt
 from sensebank.check import check_deck
 from sensebank.model import Deck, DeckError
-from sensebank.request import request
+from sensebank.request import TEMPLATE, request
 from sensebank.review import UsageError, read_proposals, review_sheet
 from sensebank.sixss import export_6ss, import_6ss, read_quality_rules
 from sensebank.store import load_deck, save_deck
@@ -28,7 +30,10 @@ if TYPE_CHECKING:
     from typing import NoReturn
 
 EXIT_FINDINGS, EXIT_USAGE, EXIT_FAILED = 1, 2, 3
-COMMANDS = ("import-6ss", "export-6ss", "info", "check", "request", "review-sheet", "apply")
+COMMANDS = (
+    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "apply",
+    "log-stats",
+)  # fmt: skip
 FORMATS = ("text", "json", "csv")
 
 
@@ -58,7 +63,7 @@ def _commit_of(path: Path) -> str:
     return run.stdout.strip() if run.returncode == 0 and run.stdout.strip() else "unknown"
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per flag
     p = _Parser(
         prog="sensebank",
         description="Multilingual word lists with concept context and group rules.",
@@ -81,6 +86,20 @@ def _parser() -> argparse.ArgumentParser:
     exp.add_argument("deck", type=Path)
     exp.add_argument("seed", type=Path)
     exp.add_argument("--format", choices=("text", "json"), default="text")
+    sk = sub.add_parser("import-skos", help="import a SKOS scheme (Turtle or another RDF file) into a deck directory",
+                        epilog="example: sensebank import-skos r9lab-vocabulary.ttl deck/")  # fmt: skip
+    sk.add_argument("scheme", type=Path)
+    sk.add_argument("outdir", type=Path)
+    sk.add_argument("--name", help="deck name (default: the file name without its suffix)")
+    sk.add_argument("--format", choices=("text", "json"), default="text")
+    ea = sub.add_parser("export-aliases", help="write reviewed aliases as alias side files and their logs",
+                        epilog="example: sensebank export-aliases deck/ verdicts.jsonl out/ --batch b1")  # fmt: skip
+    ea.add_argument("deck", type=Path)
+    ea.add_argument("verdicts", help="JSON Lines, one verdict per line (docs/design.md); - reads stdin")
+    ea.add_argument("outdir", type=Path, help="the aliases folder: <layer>/<lang>.yaml and <layer>/decisions/")
+    ea.add_argument("--batch", required=True, metavar="SLUG", help="names the decision logs <date>-<SLUG>.jsonl")
+    ea.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="date in the log file names (default: today)")
+    ea.add_argument("--format", choices=("text", "json"), default="text")
     info = sub.add_parser("info", help="list a deck's locales and groups",
                           epilog="example: sensebank info deck/ --format json")  # fmt: skip
     info.add_argument("deck", type=Path)
@@ -90,7 +109,8 @@ def _parser() -> argparse.ArgumentParser:
     chk.add_argument("deck", type=Path)
     chk.add_argument("--format", choices=FORMATS, default="text")
     req = sub.add_parser("request", help="write the Markdown review prompt for one locale (no model is called)",
-                         epilog="example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
+                         epilog="DECK/review-request.md, when present, replaces the built-in prompt. "
+                         "example: sensebank request deck/ nl --group zoo -o nl.md")  # fmt: skip
     req.add_argument("deck", type=Path)
     req.add_argument("locale")
     req.add_argument("--group", action="append", default=[], metavar="ID", help="only this group (repeatable)")
@@ -108,8 +128,24 @@ def _parser() -> argparse.ArgumentParser:
     app.add_argument("decisions", help="the decision CSV; - reads stdin")
     app.add_argument("--dry-run", action="store_true", help="judge every row, write nothing")
     app.add_argument("--format", choices=("text", "json"), default="text")
-    app.add_argument("--reviewer", default="reviewer", help="who decided; recorded as the source of changed words")
+    app.add_argument("--reviewer", default=os.environ.get("SENSEBANK_REVIEWER"), metavar="ID",
+                     help="who decided: orcid:<ORCID> for a person, model:<id> for a model "
+                     "(default: SENSEBANK_REVIEWER)")  # fmt: skip
+    app.add_argument("--proposer", metavar="SOURCE",
+                     help="the deck source the candidates came from; accepted words keep it and its licence "
+                     "(default: the reviewer is their source)")  # fmt: skip
+    app.add_argument("--proposer-model", metavar="ID",
+                     help="model:<id> of the model that proposed the candidates from --proposer; logged as "
+                     "mapping_tool, never as their author")  # fmt: skip
+    app.add_argument("--justification", default=decisions.DEFAULT_JUSTIFICATION, metavar="TERM",
+                     help="how the proposer found the candidates, a SEMAPV term (default: %(default)s)")  # fmt: skip
+    app.add_argument("--prompt", type=Path, metavar="FILE",
+                     help="the request file a model reviewer was given; its header holds the prompt hash")  # fmt: skip
     app.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="review date for the source (default: today)")
+    stats = sub.add_parser("log-stats", help="count a deck's logged verdicts and the agreement between raters",
+                           epilog="example: sensebank log-stats deck/ --format json")  # fmt: skip
+    stats.add_argument("deck", type=Path)
+    stats.add_argument("--format", choices=("text", "json"), default="text")
     return p
 
 
@@ -151,7 +187,47 @@ def _info(deck: Deck, path: Path, fmt_: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per command
+def _date(value: str | None) -> str:
+    try:
+        return dt.date.fromisoformat(value).isoformat() if value else dt.datetime.now(dt.UTC).date().isoformat()
+    except ValueError as err:
+        msg = f"--date: {err}"
+        raise UsageError(msg) from err
+
+
+def _apply(args: argparse.Namespace) -> int:
+    date = _date(args.date)
+    if args.reviewer is None:
+        msg = "who reviewed? pass --reviewer orcid:<ORCID> or model:<id>"
+        raise UsageError(msg, "or set SENSEBANK_REVIEWER")
+    rows = applying.read_decisions(_read_input(args.decisions))
+    outcomes, written, log = applying.apply_file(
+        args.deck, rows, reviewer=args.reviewer, date=date, dry_run=args.dry_run, proposer=args.proposer,
+        justification=args.justification, proposer_model=args.proposer_model,
+        prompt=args.prompt.read_text(encoding="utf-8") if args.prompt else None,
+    )  # fmt: skip
+    render = applying.to_json if args.format == "json" else applying.to_text
+    sys.stdout.write(render(outcomes, dry_run=args.dry_run, written=written, log=log))
+    return EXIT_FINDINGS if any(o.status == "rejected" for o in outcomes) else 0
+
+
+def _log_stats(deck: Path, fmt_: str) -> str:
+    if not deck.is_dir():
+        msg = f"cannot read deck {deck}: not a directory"
+        raise DeckError(msg)
+    stats = decisions.stats(decisions.read_logs(deck))
+    if fmt_ == "json":
+        return fmt.envelope("log-stats", stats)
+    lines = [f"{stats['lines']} verdicts; " + ", ".join(f"{r}: {n}" for r, n in stats["raters"].items())]
+    lines += [
+        f"  {a} / {b}: {p['items']} shared, {p['agree']} agree, kappa {p['kappa']}"
+        for p in stats["pairs"]
+        for a, b in [p["raters"]]
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, C901 # one return per command
     if args.command in ("request", "review-sheet") and args.format == "json" and args.output is None:
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
@@ -167,35 +243,50 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         args.seed.write_text(yaml.safe_dump(export_6ss(deck), sort_keys=False, allow_unicode=True), encoding="utf-8")
         _report(args, args.seed, {"concepts": len(deck.concepts), "groups": len(deck.groups)})
         return 0
+    if args.command == "import-skos":
+        # rdflib and jsonschema load only for the commands that use them: they would slow every other one.
+        from rdflib import Graph  # noqa: PLC0415
+        from rdflib.util import guess_format  # noqa: PLC0415
+
+        from sensebank.skos import import_skos  # noqa: PLC0415
+
+        g = Graph().parse(args.scheme, format=guess_format(str(args.scheme)) or "turtle")
+        deck, skipped = import_skos(g, args.name or args.scheme.stem)
+        save_deck(deck, args.outdir)
+        _report(args, args.outdir, {"concepts": len(deck.concepts), "groups": len(deck.groups), **skipped})
+        return 0
+    if args.command == "export-aliases":
+        from sensebank import aliases  # noqa: PLC0415
+
+        verdicts = aliases.read_verdicts(_read_input(args.verdicts))
+        try:
+            files, counts = aliases.export_aliases(
+                load_deck(args.deck), verdicts, args.outdir, batch=args.batch, date=_date(args.date)
+            )
+        except aliases.AliasError as err:
+            raise UsageError(str(err)) from err
+        aliases.write(files)
+        _report(args, args.outdir, counts)
+        return 0
     if args.command == "info":
         sys.stdout.write(_info(load_deck(args.deck), args.deck, args.format))
         return 0
     if args.command == "request":
         deck = load_deck(args.deck)
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
-        _emit(args, request(deck, args.locale, args.group), {"groups": len(groups)})
+        own = args.deck / TEMPLATE
+        template = own.read_bytes() if own.is_file() else None
+        _emit(args, request(deck, args.locale, args.group, template), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))
         _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
         return 0
     if args.command == "apply":
-        try:
-            date = (
-                dt.date.fromisoformat(args.date).isoformat()
-                if args.date
-                else dt.datetime.now(dt.UTC).date().isoformat()
-            )
-        except ValueError as err:
-            msg = f"--date: {err}"
-            raise UsageError(msg) from err
-        rows = applying.read_decisions(_read_input(args.decisions))
-        outcomes, written = applying.apply_file(
-            args.deck, rows, reviewer=args.reviewer, date=date, dry_run=args.dry_run
-        )
-        render = applying.to_json if args.format == "json" else applying.to_text
-        sys.stdout.write(render(outcomes, dry_run=args.dry_run, written=written))
-        return EXIT_FINDINGS if any(o.status == "rejected" for o in outcomes) else 0
+        return _apply(args)
+    if args.command == "log-stats":
+        sys.stdout.write(_log_stats(args.deck, args.format))
+        return 0
     found = check_deck(load_deck(args.deck))
     sys.stdout.write({"text": fmt.to_text, "json": fmt.to_json, "csv": fmt.to_csv}[args.format](found))
     return EXIT_FINDINGS if any(f.severity == "error" for f in found) else 0

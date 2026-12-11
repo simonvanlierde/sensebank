@@ -7,7 +7,11 @@ requires-python = ">=3.13"
 authors = [{ name = "Simon van Lierde", email = "code@duinlab.nl" }]
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["pyyaml>=6.0.3"]
+dependencies = [
+    "jsonschema>=4.26.0",
+    "pyyaml>=6.0.3",
+    "rdflib>=7",
+]
 # PyPI rejects unknown classifiers, so this one blocks an accidental upload.
 # Delete it (and set publish_to_pypi) to publish.
 classifiers = ["Private :: Do Not Upload"]
@@ -21,7 +25,6 @@ Issues = "https://github.com/simonvanlierde/sensebank/issues"
 
 [dependency-groups]
 dev = [
-  "jsonschema>=4.26.0",
   "pytest>=9.2.0",
   "pytest-cov>=7.1.0",
   "ruff>=0.17.3",

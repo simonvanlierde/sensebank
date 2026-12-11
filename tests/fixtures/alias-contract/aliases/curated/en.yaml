@@ -1,0 +1,13 @@
+# Contract fixture: the rows illustrate the format and are not reviewed aliases.
+layer: curated
+license: CC0-1.0
+aliases:
+  - concept: 'materials:m0009'
+    label: Cu
+    kind: alt
+    lang: en
+    source: {id: 'orcid:0000-0002-1825-0097', license: CC0-1.0}
+    status: accepted
+    reviewer: 'orcid:0000-0002-1825-0097'
+    date: 2026-12-10
+    record_id: curated/2026-12-10-contract/1

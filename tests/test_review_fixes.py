@@ -12,6 +12,7 @@ import pytest
 from sensebank import apply as applying
 from sensebank.cli import main
 from sensebank.findings import CSV_COLUMNS
+from sensebank.model import Source
 from sensebank.request import request
 from sensebank.review import UsageError, fingerprint, read_proposals, row_id
 from sensebank.store import load_deck, save_deck
@@ -174,15 +175,19 @@ def test_f7_deck_text_cannot_break_the_prompt(deck_dir: Path) -> None:
 
 
 def test_f9_an_existing_review_source_with_another_name_is_not_overwritten(deck_dir: Path, capsys: Any) -> None:
-    assert _apply(deck_dir, [_decision(deck_dir, "glorp", "aliases", "x1")], capsys, "--reviewer", "A B")[0] == 0
-    row = _decision(deck_dir, "zint", "aliases", "x2")
-    path = _write(deck_dir.parent / "d2.csv", [row])
-    assert main(["apply", str(deck_dir), str(path), "--date", "2026-11-15", "--reviewer", "A-B"]) == 3
+    deck = load_deck(deck_dir)
+    deck.sources["review-2026-11-15-model-a-b"] = Source(
+        "review-2026-11-15-model-a-b", "review 2026-11-15 model:a.b", "unspecified"
+    )
+    deck.sources["mined"] = Source("mined", "a miner", "CC0-1.0", url="https://example.org/")
+    save_deck(deck, deck_dir)
+    prompt = deck_dir.parent / "es.md"
+    assert main(["request", str(deck_dir), "es", "-o", str(prompt)]) == 0
+    path = _write(deck_dir.parent / "d2.csv", [_decision(deck_dir, "zint", "aliases", "x2")])
+    run = ["apply", str(deck_dir), str(path), "--date", "2026-11-15", "--proposer", "mined", "--prompt", str(prompt)]
+    assert main([*run, "--reviewer", "model:a-b"]) == 3
     assert "already names" in capsys.readouterr().err
-    assert (
-        main(["apply", str(deck_dir), str(path), "--date", "2026-11-15", "--reviewer", "A B"]) == 0
-    )  # same reviewer reuses it
-    assert load_deck(deck_dir).sources["review-2026-11-15-a-b"].name == "review 2026-11-15 A B"
+    assert main([*run, "--reviewer", "model:a.b"]) == 0  # same reviewer reuses it
 
 
 def test_f10_a_semicolon_in_a_proposed_label_is_invalid(deck_dir: Path, capsys: Any) -> None:
