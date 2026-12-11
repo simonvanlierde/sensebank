@@ -256,8 +256,8 @@ def read_proposals(text: str) -> list[dict[str, str]]:
 
 def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
     """Merge model proposals into the shared decision CSV; every proposal becomes one row."""
-    members = {g.id: set(g.members) for g in deck.groups}
     new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
+    members = {g.id: set(g.members) for g in deck.groups}
     out = io.StringIO()
     writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
