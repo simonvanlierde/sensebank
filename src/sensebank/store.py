@@ -40,7 +40,11 @@ def dump_yaml(data: Any) -> str:  # noqa: ANN401
 
 def load_yaml(text: str) -> Any:  # noqa: ANN401
     """Parse YAML safely, with libyaml when PyYAML was built with it."""
-    return yaml.load(text, Loader=_LOADER)  # noqa: S506 # a safe loader, C or pure Python
+    try:
+        return yaml.load(text, Loader=_LOADER)  # noqa: S506 # a safe loader, C or pure Python
+    except yaml.YAMLError:
+        # libyaml's errors carry no source line or caret; the pure loader raises the same error with them.
+        return yaml.safe_load(text)
 
 
 def _read(path: Path) -> Any:  # noqa: ANN401

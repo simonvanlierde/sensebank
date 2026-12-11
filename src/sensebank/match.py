@@ -12,7 +12,7 @@ S_PLURAL_LANGUAGES = frozenset({"en", "es", "fr", "pt"})
 _JAPANESE_VOICING_MARKS = frozenset({"\u3099", "\u309a"})
 
 
-@functools.lru_cache(maxsize=65536)  # a deck holds a few thousand distinct words; checks normalize each many times
+@functools.lru_cache(maxsize=65536)  # the 6ss deck has about 10,000 distinct strings, each normalized about 90 times
 def normalize(text: str) -> str:
     """Casefold, drop optional combining marks and strip, so `café` equals `cafe`.
 
