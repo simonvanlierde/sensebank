@@ -7,3 +7,7 @@ PNGs = "PNGs"
 # NumPy's API spells it this way (`array.flags.writeable`).
 writeable = "writeable"
 WRITEABLE = "WRITEABLE"
+
+[files]
+# Answer pairs in the deck's twelve languages.
+extend-exclude = ["tests/fixtures/answer-normaliser-pairs.json"]

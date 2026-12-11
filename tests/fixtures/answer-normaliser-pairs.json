@@ -1,0 +1,63 @@
+{
+  "description": "Answer pairs per deck locale that the exact answer matcher must accept (same) or reject (different). The third item, when present, says which rule the pair tests. Both repositories keep this file byte-identical and run their own matcher over it. A pair the two matchers disagree on goes in known_differences with the result each repository gives and the reason.",
+  "same": {
+    "en": [
+      ["café", "cafe", "an optional accent"],
+      ["café", "café", "NFD and NFC spellings"],
+      ["naïve", "naive"],
+      ["Cat", "cat", "case"],
+      ["  cat ", "cat", "outer whitespace"],
+      ["ＣＡＴ", "cat", "full-width Latin letters"],
+      ["ﬁsh", "fish", "a compatibility ligature"],
+      ["cables", "cable", "English -s plural"],
+      ["boxes", "box", "English -es plural"],
+      ["painting", "paint", "English -ing"]
+    ],
+    "de": [["Straße", "strasse", "casefold turns ß into ss"], ["Bär", "bar", "an umlaut is an optional accent"]],
+    "es": [
+      ["avión", "avion"],
+      ["niño", "nino", "ñ decomposes to n plus a tilde"],
+      ["árboles", "árbol", "Spanish -es plural"]
+    ],
+    "fr": [["élève", "eleve"], ["avions", "avion", "French -s plural"]],
+    "it": [["città", "citta"]],
+    "nl": [["café", "cafe"], ["ĳs", "ijs", "the ij ligature is a compatibility character"]],
+    "pl": [["żaba", "zaba", "ż decomposes to z plus a dot"]],
+    "pt": [["pão", "pao"], ["ações", "acoes"]],
+    "ja": [
+      ["ネコ", "ねこ", "katakana folds to hiragana"],
+      ["ｶﾗｽ", "カラス", "half-width katakana"],
+      ["ガラス", "ガラス", "NFD and NFC spellings keep the dakuten"],
+      ["パン", "ぱん", "NFD katakana with a handakuten against hiragana"]
+    ],
+    "ko": [["고양이", "고양이", "conjoining jamo recompose to syllables"]],
+    "zh-CN": [["猫", " 猫 ", "outer whitespace"]],
+    "zh-TW": [["貓", "貓"]]
+  },
+  "different": {
+    "en": [
+      ["li-ion", "li ion", "a hyphen is kept"],
+      ["PCB.", "pcb", "punctuation is kept"],
+      ["t-shirt", "tshirt", "a hyphen is kept"],
+      ["ice cream", "icecream", "inner spaces are kept"],
+      ["cat", "dog"]
+    ],
+    "de": [["Ei", "Eis", "German has no -s plural rule"], ["Flugzeug", "Flugzeuge"]],
+    "es": [["casa", "cosa"]],
+    "fr": [["œuf", "oeuf", "œ has no decomposition"]],
+    "it": [["gatto", "gatti", "Italian has no -s plural rule"]],
+    "nl": [["kat", "kats", "Dutch has no -s plural rule"]],
+    "pl": [["łódź", "lodz", "ł has no decomposition"]],
+    "pt": [["pão", "pau"]],
+    "ja": [
+      ["ガラス", "カラス", "the dakuten makes a different letter"],
+      ["ばす", "はす", "the dakuten makes a different letter"],
+      ["ぱん", "はん", "the handakuten makes a different letter"],
+      ["ぱん", "ばん", "handakuten and dakuten are different letters"]
+    ],
+    "ko": [["공", "곰"]],
+    "zh-CN": [["电脑", "電腦", "simplified and traditional characters are not folded"]],
+    "zh-TW": [["貓", "猫", "simplified and traditional characters are not folded"]]
+  },
+  "known_differences": []
+}

@@ -19,6 +19,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 ### Fixed
 
 - Group and alias checks no longer treat Japanese words that differ only by a dakuten or handakuten as the same answer (ガラス and カラス, ばす and はす), matching the Six Second Scribbles scorer. Other accents stay optional, so `café` still matches `cafe`.
+- Answer matching folds full-width and half-width forms, ligatures such as `ĳ`, and katakana to hiragana, as the Six Second Scribbles scorer does, so group checks flag `ネコ` and `ねこ` as the same answer. A pair fixture shared with that repository (`tests/fixtures/answer-normaliser-pairs.json`) keeps the two matchers in step.
 
 ### Removed
 
