@@ -45,6 +45,7 @@ class DecisionRow:
     proposed: str = ""
     edited: str = ""
     target: str = ""  # the field as the sheet saw it; words already there are not candidates
+    source_id: str = ""  # optional trailing column: the entry of each proposed word, or one for all, "; "-separated
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ def read_decisions(text: str) -> list[DecisionRow]:
             unescape_cell(r.get("proposed") or ""),
             unescape_cell(r.get("edited") or ""),
             unescape_cell(r.get("target") or ""),
+            unescape_cell(r.get("source_id") or ""),
         )
         for r in reader
     ]
@@ -96,6 +98,8 @@ def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of 
         return rejected(
             "invalid", f"{decision} needs text in the {'proposed' if decision == 'accept' else 'edited'} column"
         )
+    if source_ids(row) is None:
+        return rejected("invalid", "source_id needs one id, or one per proposed word separated by '; '", text)
     ref = parse_row_id(row.id)
     group = next((g for g in deck.groups if ref and g.id == ref.group), None)
     concept = deck.concept(ref.concept) if ref else None
@@ -143,6 +147,29 @@ def candidates(row: DecisionRow) -> list[str]:
     return [w for w in _words(ref.field, row.proposed) if w and w not in before and not word_problems(w)]
 
 
+def dropped(row: DecisionRow) -> list[str]:
+    """The aliases the sheet showed that the proposal leaves out: a verdict on each is logged too."""
+    ref = parse_row_id(row.id)
+    if ref is None or ref.field != "aliases" or row.target in {"", MISSING}:
+        return []
+    kept = _words(ref.field, row.proposed)
+    return [w for w in _words(ref.field, row.target) if w not in kept]
+
+
+def source_ids(row: DecisionRow) -> dict[str, str] | None:
+    """Proposed word to the entry it came from, per the sheet's `source_id`; None when the count fits no word."""
+    ref = parse_row_id(row.id)
+    if not row.source_id.strip() or ref is None:
+        return {}
+    ids = [i.strip() for i in row.source_id.split(";")]
+    words = _words(ref.field, row.proposed)
+    if len(ids) == 1:
+        return dict.fromkeys(words, ids[0])
+    if len(ids) != len(words):
+        return None
+    return {w: i for w, i in zip(words, ids, strict=True) if i}
+
+
 def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review: Source | None = None) -> list[Outcome]:
     """Apply rows to `deck` (in memory); outcomes come in sheet order. Each row sees the text left by earlier rows.
 
@@ -181,9 +208,12 @@ def _entry_id(origin: Source, review: Source, reviewer: str) -> str:
 
 def log_lines(
     deck: Deck, rows: list[DecisionRow], outcomes: list[Outcome], *, source: Source, review: Source,
-    reviewer: str, date: str, justification: str, prompt: str | None,
+    reviewer: str, date: str, justification: str, prompt: str | None, model: str | None = None,
 ) -> list[dict[str, object]]:  # fmt: skip
-    """One decision-log line per candidate word and row, without record ids, in sheet order."""
+    """One decision-log line per candidate or dropped word and row, without record ids, in sheet order.
+
+    `model` is the model that proposed the candidates (`mapping_tool`); words the reviewer wrote are the reviewer's.
+    """
     lines: list[dict[str, object]] = []
     for row, outcome in zip(rows, outcomes, strict=True):
         ref = parse_row_id(row.id)
@@ -192,12 +222,16 @@ def log_lines(
         concept = deck.concept(ref.concept)
         edited = _words(ref.field, row.edited) if row.edited.strip() else []
         unapplied = outcome.status == "rejected" and outcome.reason != "invalid decision"
-        for word, verdict, authored in decisions.verdicts(row.decision, candidates(row), edited):
+        ids = source_ids(row) or {}
+        judged = [(w, v, a, False) for w, v, a in decisions.verdicts(row.decision, candidates(row), edited)]
+        judged += [(w, v, False, True) for w, v in decisions.drop_verdicts(row.decision, dropped(row), edited)]
+        for word, verdict, authored, drop in judged:
             origin = review if authored or source is review else source
             line: dict[str, object] = {
                 "subject_id": ref.concept, "predicate_id": decisions.PREDICATES[ref.field],
-                "object_type": "rdfs literal", "object_label": word, "label_language": ref.locale,
-                "source": origin.id, "source_id": _entry_id(origin, review, reviewer), "source_license": origin.licence,
+                "object_type": "rdfs literal", "object_label": word, "label_language": ref.locale, "source": origin.id,
+                "source_id": (not authored and not drop and ids.get(word)) or _entry_id(origin, review, reviewer),
+                "source_license": origin.licence,
                 "mapping_justification": decisions.AUTHORED if authored else justification,
             }  # fmt: skip
             if concept is not None:
@@ -206,11 +240,14 @@ def log_lines(
                 line["author_id"] = reviewer
             if origin.url.startswith(("http://", "https://")):
                 line["mapping_provider"] = origin.url
+            if model and origin is not review:
+                line["mapping_tool"] = model
             line |= {"reviewer_id": reviewer, "reviewer_agreement": verdict, "review_date": date}
             if prompt:
                 line["prompt_sha256"] = prompt
-            if unapplied:
-                line["comment"] = f"not applied: {outcome.reason}"
+            notes = [decisions.DROP] * drop + [f"not applied: {outcome.reason}"] * unapplied
+            if notes:
+                line["comment"] = "; ".join(notes)
             lines.append(line)
     return lines
 
@@ -239,8 +276,16 @@ def _check_run(reviewer: str, justification: str, prompt: str | None) -> bool:
     return reviewer.startswith("model:")
 
 
-def _candidate_source(deck: Deck, proposer: str | None, review: Source, *, model: bool) -> Source:
+def _candidate_source(
+    deck: Deck, proposer: str | None, review: Source, *, model: bool, proposer_model: str | None
+) -> Source:
     """The deck source named by `proposer`, else the review; refused when the log could name no provider."""
+    if proposer_model is not None and not decisions.MODEL.fullmatch(proposer_model):
+        msg = f"--proposer-model {proposer_model!r} must be model:<id>"
+        raise UsageError(msg)
+    if proposer is None and proposer_model is not None:
+        msg = "--proposer-model needs --proposer: the log names that source's url as the mapping provider"
+        raise UsageError(msg, "add the model card (https url, licence) as a deck source if the model is the source")
     if proposer is None:
         if model:
             msg = "a model reviewer needs --proposer: the log cannot name it as the author of the candidates"
@@ -258,12 +303,13 @@ def _candidate_source(deck: Deck, proposer: str | None, review: Source, *, model
 
 def apply_file(
     directory: Path, rows: list[DecisionRow], *, reviewer: str, date: str, dry_run: bool, proposer: str | None = None,
-    justification: str = decisions.DEFAULT_JUSTIFICATION, prompt: str | None = None,
+    justification: str = decisions.DEFAULT_JUSTIFICATION, prompt: str | None = None, proposer_model: str | None = None,
 ) -> tuple[list[Outcome], bool, Path | None]:  # fmt: skip
     """Load, apply, log every verdict and save once if anything changed.
 
     `reviewer` is an `orcid:` or `model:` id; a model reviewer needs `prompt`, the request it was given. `proposer`
-    names the deck source the candidates came from; without it the reviewer stands as their source. Returns the
+    names the deck source the candidates came from; without it the reviewer stands as their source. `proposer_model`
+    (`model:<id>`, needs `proposer`) is the model that picked them, logged as `mapping_tool`. Returns the
     outcomes, whether deck files were written, and the log written (None on a dry run or with no verdicts).
     """
     model = _check_run(reviewer, justification, prompt)
@@ -277,14 +323,14 @@ def apply_file(
     if (known := deck.sources.get(review.id)) and known.name != review.name:
         msg = f"source id {review.id!r} already names {known.name!r}; pick another --reviewer or --date"
         raise DeckError(msg)
-    source = _candidate_source(deck, proposer, review, model=model)
+    source = _candidate_source(deck, proposer, review, model=model, proposer_model=proposer_model)
     sha = None
     if prompt is not None and (sha := decisions.prompt_sha256(prompt)) is None:
         msg = "the --prompt file has no `sensebank request` header with a sha256"
         raise UsageError(msg)
     outcomes = apply_decisions(deck, rows, source, review)
     lines = log_lines(deck, rows, outcomes, source=source, review=review, reviewer=reviewer, date=date,
-                      justification=justification, prompt=sha if model else None)  # fmt: skip
+                      justification=justification, prompt=sha if model else None, model=proposer_model)  # fmt: skip
     if model and (
         authored := sorted({str(x["object_label"]) for x in lines if x["mapping_justification"] == decisions.AUTHORED})
     ):

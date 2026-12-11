@@ -17,7 +17,7 @@ import json
 import re
 from collections import Counter
 from functools import cache
-from itertools import combinations
+from itertools import combinations, count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +33,8 @@ LOG_DIR = "decisions"  # inside the deck directory
 DEFAULT_JUSTIFICATION = "semapv:UnspecifiedMatching"
 AUTHORED = "semapv:ManualMappingCuration"  # a word the reviewer wrote in `edited`
 PREDICATES = {"label": "skos:prefLabel", "aliases": "skos:altLabel"}
+DROP = "proposed drop"  # `comment` of a verdict on a word the proposer wants removed: 1 agrees it goes
+MODEL = re.compile(r"model:[A-Za-z0-9._-]+")
 
 
 @cache
@@ -95,24 +97,48 @@ def verdicts(decision: str, proposed: list[str], edited: list[str]) -> list[tupl
             return []
 
 
+def drop_verdicts(decision: str, dropped: list[str], edited: list[str]) -> list[tuple[str, int]]:
+    """(word, verdict) for each word the proposal removes: 1 the reviewer agrees it goes, -1 keeps it, 0 undecided."""
+    match decision.strip().lower():
+        case "accept":
+            return [(w, 1) for w in dropped]
+        case "reject":
+            return [(w, -1) for w in dropped]
+        case "":
+            return [(w, 0) for w in dropped]
+        case "edit":
+            return [(w, -1 if w in edited else 1) for w in dropped]
+        case _:
+            return []
+
+
+def is_drop(line: dict[str, Any]) -> bool:
+    return str(line.get("comment", "")).startswith(DROP)
+
+
 def write_log(directory: Path, date: str, reviewer: str, lines: list[dict[str, Any]]) -> Path:
     """Number, validate and write `lines` to a new file; an earlier run's file is never touched."""
     folder = directory / LOG_DIR
     base = f"{date}-{slug(reviewer)}"
-    n = 1
-    while (folder / f"{base if n == 1 else f'{base}-{n}'}.jsonl").exists():
-        n += 1
-    stem = base if n == 1 else f"{base}-{n}"
-    numbered = [{"record_id": f"{stem}/{i}", **line} for i, line in enumerate(lines, 1)]
-    for line in numbered:
+
+    def numbered(stem: str) -> list[dict[str, Any]]:
+        return [{"record_id": f"{stem}/{i}", **line} for i, line in enumerate(lines, 1)]
+
+    for line in numbered(base):
         if errors := [e.message for e in validator().iter_errors(line)]:
             msg = f"decision log line {line['record_id']} breaks the contract: {'; '.join(errors)}"
             raise DeckError(msg)
     folder.mkdir(exist_ok=True)
-    path = folder / f"{stem}.jsonl"
-    with path.open("x", encoding="utf-8", newline="\n") as out:
-        out.writelines(json.dumps(line, ensure_ascii=False) + "\n" for line in numbered)
-    return path
+    for n in count(1):  # exclusive create: a run that takes a name first, even meanwhile, keeps it
+        stem = base if n == 1 else f"{base}-{n}"
+        path = folder / f"{stem}.jsonl"
+        try:
+            with path.open("x", encoding="utf-8", newline="\n") as out:
+                out.writelines(json.dumps(line, ensure_ascii=False) + "\n" for line in numbered(stem))
+        except FileExistsError:
+            continue
+        return path
+    raise AssertionError  # unreachable: count() never ends
 
 
 def read_logs(directory: Path) -> list[dict[str, Any]]:
@@ -136,12 +162,13 @@ def _kappa(a: list[int], b: list[int]) -> float | None:
 def stats(lines: Iterable[dict[str, Any]]) -> dict[str, Any]:
     """Lines per rater and verdict, and per pair of raters the candidates both judged, agreement and kappa.
 
-    A candidate is a word on one concept, language and predicate; a rater's later line on it replaces an earlier one.
+    A candidate is a word on one concept, language and predicate, to add or to drop; a rater's later line on it
+    replaces an earlier one.
     """
     lines = list(lines)
-    latest: dict[tuple[str, ...], dict[str, int]] = {}
+    latest: dict[tuple[object, ...], dict[str, int]] = {}
     for x in lines:
-        item = (x["subject_id"], x["label_language"], x["predicate_id"], x["object_label"])
+        item = (x["subject_id"], x["label_language"], x["predicate_id"], x["object_label"], is_drop(x))
         latest.setdefault(item, {})[x["reviewer_id"]] = x["reviewer_agreement"]
     raters = Counter(x["reviewer_id"] for x in lines)
     pairs = []

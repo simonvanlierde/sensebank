@@ -16,7 +16,7 @@ from sensebank.aliases import validator as aliases_validator
 from sensebank.cli import main
 from sensebank.findings import CSV_COLUMNS
 from sensebank.model import Source
-from sensebank.review import fingerprint, row_id
+from sensebank.review import fingerprint, read_proposals, review_sheet, row_id
 from sensebank.store import load_deck, save_deck
 
 PERSON = "orcid:0000-0002-1825-0097"  # the ORCID example id, not a real reviewer
@@ -238,3 +238,128 @@ def test_a_model_edit_stops_before_anything_is_written(mined_dir: Path, capsys: 
     assert "a model reviewer cannot write words (zonk)" in capsys.readouterr().err
     assert (mined_dir / "concepts.yaml").read_bytes() == before
     assert not list((mined_dir / "decisions").glob("*"))
+
+
+def test_a_row_that_only_removes_words_logs_a_verdict_on_each_drop(mined_dir: Path, capsys: Any) -> None:
+    rows = [_row(mined_dir, "glorp", "aliases", "accept", "(none)")]  # drops blobo
+    assert _apply(mined_dir, rows, "--proposer", "kaikki-test", "--reviewer", PERSON, name="a.csv") == 0
+    [line] = _log(mined_dir)
+    assert (line["object_label"], line["reviewer_agreement"], line["comment"]) == ("blobo", 1, decisions.DROP)
+    assert list(decisions.validator().iter_errors(line)) == []
+    # a second rater keeps the word: the drop is an item both judged, and they disagree
+    stale = rows[0] | {"decision": "edit", "edited": "blobo"}
+    _apply(mined_dir, [stale], "--proposer", "kaikki-test", "--reviewer", OTHER, name="b.csv")
+    capsys.readouterr()
+    assert main(["log-stats", str(mined_dir), "--format", "json"]) == 0
+    [pair] = json.loads(capsys.readouterr().out)["pairs"]
+    assert (pair["items"], pair["agree"]) == (1, 0)
+
+
+def test_a_drop_and_an_add_of_the_same_word_are_separate_items() -> None:
+    def line(rater: str, verdict: int, comment: str = "") -> dict[str, Any]:
+        line = {"subject_id": "c", "predicate_id": "skos:altLabel", "label_language": "nl", "object_label": "x",
+                "reviewer_id": rater, "reviewer_agreement": verdict}  # fmt: skip
+        return line | ({"comment": comment} if comment else {})
+
+    [pair] = decisions.stats([line("a", 1), line("b", 1), line("a", -1, decisions.DROP)])["pairs"]
+    assert (pair["items"], pair["agree"]) == (1, 1)
+
+
+def test_a_model_proposer_is_logged_as_the_tool_not_the_reviewer(mined_dir: Path) -> None:
+    row = _row(mined_dir, "zint", "aliases", "edit", "zinge", edited="zinge; zonk")
+    run = ("--proposer", "kaikki-test", "--proposer-model", MODEL, "--reviewer", PERSON)
+    assert _apply(mined_dir, [row], *run) == 0
+    zinge, zonk = _log(mined_dir)
+    assert (zinge["mapping_tool"], zinge["mapping_provider"], "author_id" in zinge) == (MODEL, KAIKKI.url, False)
+    assert (zonk["author_id"], "mapping_tool" in zonk) == (PERSON, False)  # the reviewer wrote zonk
+
+
+@pytest.mark.parametrize(
+    "args", [("--proposer-model", MODEL), ("--proposer", "kaikki-test", "--proposer-model", "qwen")]
+)
+def test_a_model_proposer_needs_a_source_and_a_model_id(mined_dir: Path, args: tuple[str, ...]) -> None:
+    assert _apply(mined_dir, [_row(mined_dir, "glorp", "aliases", "accept", "x1")], "--reviewer", PERSON, *args) == 2
+
+
+def _sourced(deck_dir: Path, source_id: str) -> list[dict[str, str]]:
+    return [_row(deck_dir, "glorp", "aliases", "accept", "blobo; glibber; glob") | {"source_id": source_id}]
+
+
+def _write_sheet(deck_dir: Path, rows: list[dict[str, str]]) -> Path:
+    out = io.StringIO()
+    writer = csv.DictWriter(out, [*CSV_COLUMNS, "source_id"], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    path = deck_dir.parent / "sourced.csv"
+    path.write_text(out.getvalue(), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("source_id", "expected"),
+    [
+        ("wd:Q1; wd:Q2; wd:Q3", {"glibber": "wd:Q2", "glob": "wd:Q3"}),  # one id per proposed word
+        ("wd:Q9", {"glibber": "wd:Q9", "glob": "wd:Q9"}),  # one id for all
+        ("wd:Q1; ; wd:Q3", {"glibber": KAIKKI.url, "glob": "wd:Q3"}),  # no id: the source's url
+        ("", {"glibber": KAIKKI.url, "glob": KAIKKI.url}),
+    ],
+)
+def test_a_sheet_source_id_names_each_words_entry(mined_dir: Path, source_id: str, expected: dict[str, str]) -> None:
+    sheet = _write_sheet(mined_dir, _sourced(mined_dir, source_id))
+    run = ["apply", str(mined_dir), str(sheet), "--date", "2026-11-15", "--proposer", "kaikki-test"]
+    assert main([*run, "--reviewer", PERSON]) == 0
+    assert {x["object_label"]: x["source_id"] for x in _log(mined_dir)} == expected
+
+
+def test_a_source_id_count_that_fits_no_word_rejects_the_row(mined_dir: Path, capsys: Any) -> None:
+    sheet = _write_sheet(mined_dir, _sourced(mined_dir, "wd:Q1; wd:Q2"))
+    run = ["apply", str(mined_dir), str(sheet), "--date", "2026-11-15", "--proposer", "kaikki-test"]
+    assert main([*run, "--reviewer", PERSON, "--format", "json"]) == 1
+    [outcome] = json.loads(capsys.readouterr().out)["outcomes"]
+    assert (outcome["status"], outcome["reason"]) == ("rejected", "invalid")
+
+
+def test_a_reply_source_id_reaches_the_sheet(mined_dir: Path) -> None:
+    reply = (
+        '```csv\nid,field,proposed,source_id,note\nzoo:glorp:es,aliases,"blobo; glibber",wd:Q2,"from, Wikidata"\n```\n'
+    )
+    [proposal] = read_proposals(reply)
+    assert (proposal["source_id"], proposal["note"]) == ("wd:Q2", "from, Wikidata")
+    [row] = csv.DictReader(io.StringIO(review_sheet(load_deck(mined_dir), [proposal])))
+    assert row["source_id"] == "wd:Q2"
+    plain = review_sheet(load_deck(mined_dir), read_proposals("id,field,proposed,note\nzoo:glorp:es,aliases,x1,\n"))
+    assert plain.splitlines()[0].count(",") == len(CSV_COLUMNS) - 1  # no ids: the shared columns only
+
+
+def test_a_log_file_name_taken_meanwhile_moves_to_the_next_number(tmp_path: Path, monkeypatch: Any) -> None:
+    line = {"subject_id": "glorp", "predicate_id": "skos:altLabel", "object_type": "rdfs literal",
+            "object_label": "x", "label_language": "es", "source": "s", "source_id": "s", "source_license": "x",
+            "mapping_justification": decisions.DEFAULT_JUSTIFICATION, "author_id": PERSON, "reviewer_id": PERSON,
+            "reviewer_agreement": 1, "review_date": "2026-11-15"}  # fmt: skip
+    first = decisions.write_log(tmp_path, "2026-11-15", PERSON, [line])
+    monkeypatch.setattr(Path, "exists", lambda _self: False)  # another run took the name after any check
+    second = decisions.write_log(tmp_path, "2026-11-15", PERSON, [line])
+    stem = "2026-11-15-orcid-0000-0002-1825-0097"
+    assert (first.stem, second.stem) == (stem, f"{stem}-2")
+    assert json.loads(second.read_text(encoding="utf-8"))["record_id"].endswith("-2/1")
+
+
+def test_export_aliases_skips_drop_verdicts(tmp_path: Path, capsys: Any) -> None:
+    deck_dir = tmp_path / "deck"
+    assert main(["import-skos", str(SKOS), str(deck_dir)]) == 0
+    deck = load_deck(deck_dir)
+    deck.sources[KAIKKI.id] = KAIKKI
+    entry = deck.concept("components-c0001").locales["nl"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    entry.aliases = ["accu", "pil"]
+    save_deck(deck, deck_dir)
+    group = next(g.id for g in deck.groups if "components-c0001" in g.members)
+    row = dict.fromkeys(CSV_COLUMNS, "") | {
+        "id": row_id(group, "components-c0001", "nl", "aliases"), "target": "accu; pil", "decision": "accept",
+        "proposed": "accu", "fingerprint": fingerprint("components-c0001", "nl", entry, "aliases"),
+    }  # fmt: skip
+    assert _apply(deck_dir, [row], "--proposer", "kaikki-test") == 0
+    [log] = (deck_dir / "decisions").glob("*.jsonl")
+    capsys.readouterr()
+    out = tmp_path / "aliases"
+    assert main(["export-aliases", str(deck_dir), str(log), str(out), "--batch", "b1", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["drops_skipped"] == 1

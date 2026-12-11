@@ -134,6 +134,9 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     app.add_argument("--proposer", metavar="SOURCE",
                      help="the deck source the candidates came from; accepted words keep it and its licence "
                      "(default: the reviewer is their source)")  # fmt: skip
+    app.add_argument("--proposer-model", metavar="ID",
+                     help="model:<id> of the model that proposed the candidates from --proposer; logged as "
+                     "mapping_tool, never as their author")  # fmt: skip
     app.add_argument("--justification", default=decisions.DEFAULT_JUSTIFICATION, metavar="TERM",
                      help="how the proposer found the candidates, a SEMAPV term (default: %(default)s)")  # fmt: skip
     app.add_argument("--prompt", type=Path, metavar="FILE",
@@ -200,7 +203,7 @@ def _apply(args: argparse.Namespace) -> int:
     rows = applying.read_decisions(_read_input(args.decisions))
     outcomes, written, log = applying.apply_file(
         args.deck, rows, reviewer=args.reviewer, date=date, dry_run=args.dry_run, proposer=args.proposer,
-        justification=args.justification,
+        justification=args.justification, proposer_model=args.proposer_model,
         prompt=args.prompt.read_text(encoding="utf-8") if args.prompt else None,
     )  # fmt: skip
     render = applying.to_json if args.format == "json" else applying.to_text

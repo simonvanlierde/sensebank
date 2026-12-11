@@ -3,8 +3,9 @@
 Input is a deck's decision log, the lines `apply` writes (`decisions.py`): one verdict on one candidate per line,
 `subject_id` the deck concept, `label_language` the deck locale, `source` the deck source whose licence picks the
 layer and whose `url` is the `mapping_provider`, `source_id` the entry the word came from. Verdicts on a label
-(`skos:prefLabel`) are not aliases and are skipped; a verdict on a row `apply` did not apply (`comment` starting
-`not applied`) is logged but changes no side file.
+(`skos:prefLabel`) are not aliases and are skipped, and so are verdicts on a proposed drop (`comment` starting
+`proposed drop`): they measure agreement, not an alias to add. A verdict on a row `apply` did not apply
+(`comment` starting `not applied`) is logged but changes no side file.
 
 Every other verdict becomes one log line, rejected and unsure ones included, in
 `<layer>/decisions/<date>-<batch>.jsonl`.
@@ -96,14 +97,14 @@ def read_verdicts(text: str) -> list[dict[str, Any]]:
 def _log_line(
     deck: Deck, v: dict[str, Any], where: str, layers: dict[str, list[dict[str, Any]]]
 ) -> tuple[str, dict] | None:
-    """The contract's log line for deck-log line `v` and its layer, None for a label verdict.
+    """The contract's log line for deck-log line `v` and its layer, None for a label or drop verdict.
 
     Raises AliasError on a line that is no deck-log line, or on anything the deck contradicts.
     """
     if errors := [e.message for e in decisions.validator().iter_errors(v)]:
         msg = f"{where}: {'; '.join(errors)}"
         raise AliasError(msg)
-    if v["predicate_id"] not in PREDICATES.values():
+    if v["predicate_id"] not in PREDICATES.values() or decisions.is_drop(v):
         return None
     concept = deck.concept(v["subject_id"])
     if concept is None or not concept.iri:
@@ -166,7 +167,8 @@ def export_aliases(
     counts = {"verdicts": len(verdicts), "accepted": 0, "proposed": 0, "rejected": 0, "labels_skipped": 0}
     for n, v in enumerate(verdicts, 1):
         if (found := _log_line(deck, v, f"verdicts line {n}", layers)) is None:
-            counts["labels_skipped"] += 1
+            skipped = "drops_skipped" if decisions.is_drop(v) else "labels_skipped"
+            counts[skipped] = counts.get(skipped, 0) + 1
             continue
         layer, line = found
         line["record_id"] = f"{layer}/{stem}/{len(layers[layer])}"

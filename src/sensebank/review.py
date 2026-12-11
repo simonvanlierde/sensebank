@@ -27,6 +27,7 @@ SEPARATOR = "; "
 MISSING = "(missing)"  # the target of a row whose entry does not exist yet
 PENDING = Source("review-pending", "review not yet applied", "unspecified")
 PROPOSAL_COLUMNS = ("id", "field", "proposed", "note")
+SOURCED_COLUMNS = ("id", "field", "proposed", "source_id", "note")  # a reply that names each candidate's entry
 
 
 class UsageError(ValueError):
@@ -208,29 +209,34 @@ def _blocks(text: str) -> list[str]:
 _ROW_ID = re.compile(r"[^:,\s]+:[^:,\s]+:[^:,\s]+")
 
 
-def _proposal_block(candidates: list[str]) -> str | None:
-    """CSV rows without the header from the last proposal block; "" for an empty block (no changes); else None."""
-    chosen = None
+def _proposal_block(candidates: list[str]) -> tuple[str | None, tuple[str, ...]]:
+    """CSV rows without the header from the last proposal block, and its columns.
+
+    The rows are "" for an empty block (no changes) and None when there is no block.
+    """
+    chosen, columns = None, PROPOSAL_COLUMNS
     empty = False
     for block in candidates:
         body = block.lstrip("\ufeff")
         empty = empty or not body.strip()
         first = next(csv.reader(io.StringIO(body)), [])
-        if [h.strip().lower() for h in first] == list(PROPOSAL_COLUMNS):
-            chosen = body.split("\n", 1)[1] if "\n" in body else ""
+        if (header := tuple(h.strip().lower() for h in first)) in {PROPOSAL_COLUMNS, SOURCED_COLUMNS}:
+            chosen, columns = (body.split("\n", 1)[1] if "\n" in body else ""), header
         elif first and _ROW_ID.fullmatch(first[0].strip()):
-            chosen = body
-    return "" if chosen is None and empty else chosen
+            chosen, columns = body, PROPOSAL_COLUMNS
+    return ("" if chosen is None and empty else chosen), columns
 
 
 def read_proposals(text: str) -> list[dict[str, str]]:
     """Rows of the reviewer's reply: the last fenced block headed `id,field,proposed,note`, else the whole text.
 
+    A block headed `id,field,proposed,source_id,note` also names each candidate's entry (see `apply.source_ids`).
+
     Models drift from strict CSV, so a block whose first row is already a proposal id counts as headed, a quoted
     word that opens a note is read leniently, an unquoted comma in the note stays in the note, and an empty block
     means no proposals. An unbalanced quote is still refused: it means a value was cut off.
     """
-    chosen = _proposal_block(_blocks(text) or [text])
+    chosen, columns = _proposal_block(_blocks(text) or [text])
     if chosen is None:
         msg = f"no CSV block with the header {','.join(PROPOSAL_COLUMNS)}"
         raise UsageError(msg)
@@ -245,22 +251,28 @@ def read_proposals(text: str) -> list[dict[str, str]]:
     for fields in rows:
         if not any(f.strip() for f in fields):
             continue
-        head, rest = fields[:3], fields[3:]
-        values = [f.strip() for f in head] + [""] * (3 - len(head)) + [",".join(rest).strip()]
+        fixed = len(columns) - 1  # the note takes the rest
+        head, rest = fields[:fixed], fields[fixed:]
+        values = [f.strip() for f in head] + [""] * (fixed - len(head)) + [",".join(rest).strip()]
         if any("```" in v for v in values):
             msg = "a proposal value contains a code fence; fix the reply"
             raise UsageError(msg)
-        row = dict(zip(PROPOSAL_COLUMNS, values, strict=True))
+        row = {"source_id": ""} | dict(zip(columns, values, strict=True))
         out.append(row | {"field": row["field"].lower()})
     return out
 
 
 def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
-    """Merge model proposals into the shared decision CSV; every proposal becomes one row."""
+    """Merge model proposals into the shared decision CSV; every proposal becomes one row.
+
+    When a proposal names its candidates' entries, the sheet gets a trailing `source_id` column, which the shared
+    contract's readers ignore and `apply` logs.
+    """
+    columns = [*CSV_COLUMNS, "source_id"] if any(p.get("source_id") for p in proposals) else CSV_COLUMNS
     new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
     members = {g.id: set(g.members) for g in deck.groups}
     out = io.StringIO()
-    writer = csv.DictWriter(out, CSV_COLUMNS, quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n", extrasaction="ignore")
     writer.writeheader()
     for p in proposals:
         group, _, rest = p["id"].partition(":")
@@ -274,6 +286,7 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
             "key": field,
             "proposed": p["proposed"],
             "note": p["note"],
+            "source_id": p.get("source_id", ""),
         }
         kind = f"{KIND_PREFIX}{field}"
         if not ok or concept is None:
@@ -299,5 +312,7 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
                 "message": message if entry else f"new entry; {message}",
                 "fingerprint": fingerprint(concept_id, locale, entry, field),
             }  # fmt: skip
-        writer.writerow({k: escape_cell(v) if k in TEXT_COLUMNS else v for k, v in (row | found).items()})
+        writer.writerow(
+            {k: escape_cell(v) if k in (*TEXT_COLUMNS, "source_id") else v for k, v in (row | found).items()}
+        )
     return out.getvalue()
