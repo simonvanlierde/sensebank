@@ -10,16 +10,23 @@ import unicodedata
 S_PLURAL_LANGUAGES = frozenset({"en", "es", "fr", "pt"})
 # Japanese dakuten and handakuten: combining marks that make a different letter (ガラス is not カラス).
 _JAPANESE_VOICING_MARKS = frozenset({"\u3099", "\u309a"})
+# Katakana ァ..ヶ and the iteration marks ヽヾ sit 0x60 above their hiragana.
+_KATAKANA_TO_HIRAGANA = {cp: cp - 0x60 for cp in (*range(0x30A1, 0x30F7), 0x30FD, 0x30FE)}
 
 
 def normalize(text: str) -> str:
-    """Casefold, drop optional combining marks and strip, so `café` equals `cafe`.
+    """Casefold, drop optional combining marks, fold width and kana, and strip, so `café` equals `cafe`.
 
     Keeps the Japanese dakuten and handakuten (U+3099, U+309A), which change the letter, so
-    `ガラス` differs from `カラス`. NFC and NFD spellings of one word normalize alike.
+    `ガラス` differs from `カラス`. NFC and NFD spellings of one word normalize alike. Compatibility
+    forms fold to their plain letter (full-width Latin letters, half-width `ｶﾗｽ`, the ligature `ĳ`), and
+    katakana folds to hiragana, so `ネコ` equals `ねこ`.
     """
-    decomposed = unicodedata.normalize("NFD", text.casefold())
+    # NFKD on both sides of casefold: U+2102 (double-struck C) only gains its case after NFKD.
+    decomposed = unicodedata.normalize("NFKD", unicodedata.normalize("NFKD", text).casefold())
     without_marks = "".join(ch for ch in decomposed if ch in _JAPANESE_VOICING_MARKS or not unicodedata.combining(ch))
+    without_marks = without_marks.translate(_KATAKANA_TO_HIRAGANA)
+    # Strip after dropping marks: a stray mark would otherwise shield a space next to it.
     return unicodedata.normalize("NFC", without_marks).strip()
 
 

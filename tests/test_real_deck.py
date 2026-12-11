@@ -18,6 +18,7 @@ from sensebank.store import load_deck, save_deck
 
 REPO = Path(os.environ.get("SIXSS_REPO", "~/code/6-second-scribbles")).expanduser()
 SEED = "backend/scripts/seed_data.yaml"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 QUALITY = "backend/tests/unit/test_seed_data_quality.py"
 
 
@@ -41,3 +42,9 @@ def test_real_deck_round_trips_and_passes_its_own_rules(tmp_path: Path) -> None:
     assert yaml.safe_load(exported) == yaml.safe_load(text)
     assert exported == text
     assert check_deck(deck) == []
+
+
+def test_answer_pair_fixture_matches_the_game_copy() -> None:
+    """Both repositories run their own matcher over the same pairs, so the two files must not drift."""
+    fixture = "tests/fixtures/answer-normaliser-pairs.json"
+    assert (REPO_ROOT / fixture).read_text(encoding="utf-8") == _show(fixture)
