@@ -5,7 +5,6 @@ import json
 import signal
 import subprocess
 import sys
-import time
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -198,12 +197,28 @@ def test_dash_dot_slash_is_a_file_and_bad_utf8_is_exit_2(
     assert capsys.readouterr().err == "error: ./- is not UTF-8\n"
 
 
+# Runs main with a stdin that says "reading" on stderr when main starts to read it. A SIGINT sent before main's
+# handler is in place (during start-up, which takes seconds on a loaded machine) would kill the process silently.
+_READING_CHILD = """
+import sys, types
+from sensebank.cli import main
+raw = sys.stdin.buffer
+def read():
+    sys.stderr.write("reading\\n")
+    sys.stderr.flush()
+    return raw.read()
+sys.stdin = types.SimpleNamespace(buffer=types.SimpleNamespace(read=read))
+sys.exit(main(sys.argv[1:]))
+"""
+
+
 def test_sigint_with_json_flushes_the_envelope(deck_dir: Path) -> None:
     proc = subprocess.Popen(
-        [sys.executable, "-m", "sensebank.cli", "apply", str(deck_dir), "-", "--format", "json"],
+        [sys.executable, "-c", _READING_CHILD, "apply", str(deck_dir), "-", "--format", "json"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )  # fmt: skip
-    time.sleep(1.5)  # NOTE: wait until the process reads stdin; a signal sent during start-up skips main's handler
+    assert proc.stderr is not None
+    assert proc.stderr.readline() == b"reading\n"
     proc.send_signal(signal.SIGINT)
     out, _ = proc.communicate(timeout=10)
     assert proc.returncode == -signal.SIGINT
