@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
+from sensebank import store
 from sensebank.model import DeckError
 from sensebank.sixss import export_6ss, import_6ss
-from sensebank.store import load_deck, save_deck
+from sensebank.store import load_deck, load_yaml, save_deck
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -83,3 +85,23 @@ def test_export_needs_no_wikidata(clean_seed: dict[str, Any]) -> None:
     deck = import_6ss(clean_seed, commit="x")
     deck.concepts[0].wikidata = None  # missing coverage never blocks an entry
     assert export_6ss(deck) == clean_seed
+
+
+_EDGE_YAML = "ts: 2026-12-11 10:00:00\nd: 2026-12-11\nyes: yes\nn: n\nold: 017\nwords: [café, ガラス, ばす, Straße]\n"
+
+
+@pytest.mark.parametrize("loader", [yaml.SafeLoader, getattr(yaml, "CSafeLoader", yaml.SafeLoader)])
+def test_both_loaders_read_alike(
+    loader: type, clean_seed: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save_deck(import_6ss(clean_seed, commit="abc1234"), tmp_path)
+    expected = load_deck(tmp_path)
+    monkeypatch.setattr(store, "_LOADER", loader)
+    assert load_deck(tmp_path) == expected
+    assert load_yaml(_EDGE_YAML) == yaml.safe_load(_EDGE_YAML)
+
+
+def test_parse_errors_show_the_line(tmp_path: Path) -> None:
+    (tmp_path / "deck.yaml").write_text("name: [a, b\n", encoding="utf-8")
+    with pytest.raises(DeckError, match=r"\^"):
+        load_deck(tmp_path)
