@@ -37,12 +37,19 @@ def test_a_label_in_its_own_alias_list_is_dropped_with_a_note(deck_dir: Path) ->
     assert counts["label_dropped"] == 3
 
 
+def test_an_alias_promoted_to_label_stays_in_the_alias_list(deck_dir: Path) -> None:
+    # The label row fails (the word is still an alias), so dropping it would lose a real alias on accept.
+    reply = "zoo:glorp:es,label,blobo,\nzoo:glorp:es,aliases,blobo; glorpa,\n"
+    _, aliases = _rows(deck_dir, reply)
+    assert (aliases["proposed"], aliases["note"]) == ("blobo", "label dropped from aliases")
+
+
 def test_one_concept_proposed_differently_by_two_groups_is_flagged_on_both_rows(deck_dir: Path) -> None:
     counts: Counter[str] = Counter()
     reply = "zoo:zint:es,aliases,zintos,\nkitchen:zint:es,aliases,zintas,\nzoo:glorp:es,aliases,blobo; glibber,\n"
     zoo, kitchen, alone = _rows(deck_dir, reply, counts)
     assert (zoo["severity"], kitchen["severity"], alone["severity"]) == ("warning", "warning", "info")
-    assert "kitchen proposes zintas" in zoo["message"]
+    assert zoo["message"].endswith("another proposal differs: kitchen proposes zintas")
     assert "zoo proposes zintos" in kitchen["message"]
     assert counts["conflicting"] == 2
     assert _rows(deck_dir, reply) == _rows(deck_dir, "\n".join(reversed(reply.splitlines())) + "\n")[::-1]
@@ -58,3 +65,11 @@ def test_review_sheet_cli_reports_the_counts(deck_dir: Path, tmp_path: Path, cap
     reply.write_text("id,field,proposed,note\nzoo:glorp:es,aliases,glorpa; blobo,\n", encoding="utf-8")
     assert main(["review-sheet", str(deck_dir), str(reply), "-o", str(tmp_path / "s.csv")]) == 0
     assert capsys.readouterr().out.strip().endswith("1 proposals, 1 label_dropped, 0 conflicting")
+
+
+def test_a_repeated_row_is_named_once_and_a_repeat_with_another_value_conflicts(deck_dir: Path) -> None:
+    reply = "zoo:zint:es,aliases,zintos,\nkitchen:zint:es,aliases,zintas,\nkitchen:zint:es,aliases,zintas,\n"
+    zoo, *_ = _rows(deck_dir, reply)
+    assert zoo["message"].endswith("differs: kitchen proposes zintas")
+    first, second = _rows(deck_dir, "zoo:zint:es,aliases,zintos,\nzoo:zint:es,aliases,zintas,\n")
+    assert (first["severity"], second["severity"]) == ("warning", "warning")

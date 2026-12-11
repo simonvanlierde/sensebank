@@ -264,7 +264,8 @@ def _drop_label_aliases(deck: Deck, proposals: list[dict[str, str]], counts: Cou
     """Proposals with the entry's label taken out of each proposed alias list, noted on the row.
 
     Models list the label among the aliases; the label alone then means "no other aliases". The label compared
-    against is the one proposed in the same reply, else the entry's own.
+    against is the one proposed in the same reply, else the entry's own. A proposed label that is already one of
+    the entry's aliases fails its own row (`alias_equals_label`), so it is not dropped: that would lose the alias.
     """
     new_labels = {p["id"]: p["proposed"] for p in proposals if p["field"] == "label"}
     out = []
@@ -273,7 +274,11 @@ def _drop_label_aliases(deck: Deck, proposals: list[dict[str, str]], counts: Cou
         concept_id, _, locale = rest.partition(":")
         concept = deck.concept(concept_id)
         entry = concept.locales.get(locale) if concept else None
-        label = new_labels.get(p["id"]) or (entry.label if entry else "")
+        proposed = new_labels.get(p["id"])
+        if proposed and not (entry and normalize(proposed) in {normalize(a) for a in entry.aliases}):
+            label = proposed
+        else:
+            label = entry.label if entry else ""
         if p["field"] == "aliases" and label and p["proposed"].strip() != NONE:
             aliases = parse_value("aliases", p["proposed"])
             kept = [a for a in aliases if normalize(a) != normalize(label)]
@@ -286,7 +291,7 @@ def _drop_label_aliases(deck: Deck, proposals: list[dict[str, str]], counts: Cou
 
 
 def _conflicts(proposals: list[dict[str, str]]) -> dict[tuple[str, str, str], str]:
-    """What other groups propose for the same concept, locale and field, when it differs, by (id, field, proposed).
+    """What other rows propose for the same concept, locale and field, when it differs, by (id, field, proposed).
 
     `apply` takes the first such row and finds the others stale, so the reviewer has to pick one.
     """
@@ -299,9 +304,11 @@ def _conflicts(proposals: list[dict[str, str]]) -> dict[tuple[str, str, str], st
         values = {i: parse_value(proposals[i]["field"], proposals[i]["proposed"]) for i in rows}
         for i in rows:
             others = sorted(
-                f"{proposals[j]['id'].partition(':')[0]} proposes {proposals[j]['proposed']}"
-                for j in rows
-                if values[j] != values[i]
+                {
+                    f"{proposals[j]['id'].partition(':')[0]} proposes {proposals[j]['proposed']}"
+                    for j in rows
+                    if values[j] != values[i]
+                }
             )
             if others:
                 out[proposals[i]["id"], proposals[i]["field"], proposals[i]["proposed"]] = "; ".join(others)
@@ -311,7 +318,7 @@ def _conflicts(proposals: list[dict[str, str]]) -> dict[tuple[str, str, str], st
 def review_sheet(deck: Deck, proposals: list[dict[str, str]], counts: Counter[str] | None = None) -> str:
     """Merge model proposals into the shared decision CSV; every proposal becomes one row.
 
-    `counts` gets `label_dropped` (alias lists that repeated the label) and `conflicting` (rows another group
+    `counts` gets `label_dropped` (alias lists that repeated the label) and `conflicting` (rows another row
     proposes a different value for; marked as warnings).
     """
     counts = Counter() if counts is None else counts
@@ -354,7 +361,7 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]], counts: Counter[st
             severity = "error" if problems else "info"
             if (other := conflicts.get((p["id"], p["field"], p["proposed"]))) is not None:
                 counts["conflicting"] += 1
-                message = f"{message}; another group differs: {other}"
+                message = f"{message}; another proposal differs: {other}"
                 severity = "error" if problems else "warning"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,

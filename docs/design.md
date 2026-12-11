@@ -136,8 +136,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   exists. `REPLY` may be `-` for stdin; `--format json` needs `-o` and prints `{path, counts}`. Row id: `<group>:<concept>:<locale>:review_<field>`; `severity` is `info`, or `error` when
   the proposal would be rejected on apply, with the reason in `message`. Unknown ids stay in the sheet
   as error rows, so nothing vanishes. An alias list that repeats the label (the one proposed in the same
-  reply, else the entry's) loses it, with `label dropped from aliases` in `note`; the label alone means no
-  aliases. When groups propose different values for one concept, locale and field, each of those rows
+  reply unless it is already an alias, else the entry's) loses it, with `label dropped from aliases` in `note`; the label alone means no
+  aliases. When rows (two groups, or a repeated row) propose different values for one concept, locale and field, each of those rows
   is a `warning` naming the other proposals, since apply would take the first and find the rest stale.
   The counts report `label_dropped` and `conflicting`. A row for a locale the concept lacks has `(missing)` as its target
   and a message starting `new entry`; its checks run with the entry created, an aliases row together with

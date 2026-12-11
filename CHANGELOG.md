@@ -16,7 +16,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Changed
 
-- `review-sheet` drops a label that a proposed alias list repeats, with a note, instead of failing the row, and marks rows as warnings when another group proposes a different value for the same concept, locale and field. Its counts add `label_dropped` and `conflicting`.
+- `review-sheet` drops a label that a proposed alias list repeats, with a note, instead of failing the row, and marks rows as warnings when another row (another group's, or a repeat) proposes a different value for the same concept, locale and field. Its counts add `label_dropped` and `conflicting`.
 - With `--format json`, errors are one object on stdout (`errors: [{message, help}]`) and stderr stays empty; every JSON object now has a `command` field, and `check` has an `errors` list like `apply`. `--version` reads the package metadata. The `wrote FILE` line of `import-6ss`, `export-6ss`, `request -o` and `review-sheet -o` moved from stderr to stdout. A usage error from argparse is also the JSON object when the arguments hold `--format json`.
 
 ### Fixed
