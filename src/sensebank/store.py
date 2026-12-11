@@ -30,9 +30,16 @@ CONCEPTS_FILE = "concepts.yaml"
 GROUPS_DIR = "groups"
 
 
+class _Dumper(yaml.SafeDumper):
+    """Indents a list under its key, as yamlfmt does, so a written deck and a formatted one are the same bytes."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:  # noqa: ARG002, FBT001, FBT002
+        super().increase_indent(flow, indentless=False)
+
+
 def dump_yaml(data: Any) -> str:  # noqa: ANN401
     """Block-style YAML in the order given: file order is data, so keys are never sorted."""
-    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=120)
+    return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=120)
 
 
 def _read(path: Path) -> Any:  # noqa: ANN401

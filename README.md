@@ -1,77 +1,84 @@
 # sensebank
 
-Multilingual word lists with concept context and group rules.
+Sensebank adds reviewed everyday aliases to formal vocabularies: the words people actually type, such as "gsm" for a
+mobile phone in Dutch, next to a scheme's official labels. The goal is SKOS in and SKOS out, with a person approving
+every alias and every word keeping its source and license.
 
-Word lists are stored as plain-text YAML (see the [design](docs/design.md)). The review loop (`request`, `review-sheet`,
-`apply`) is implemented; no step calls a model. The web UI is planned.
+Status: the review loop works on decks, which are plain-text YAML word lists (see the [design](docs/design.md)).
+[Commands](#commands) lists what is built so far. Word-game decks from Six Second Scribbles are the first demonstration. No
+step calls a model.
 
-## Usage
+## Install
 
-```sh
-uv run sensebank import-6ss seed_data.yaml deck/ --quality-tests test_seed_data_quality.py
-uv run sensebank check deck/ --format csv > findings.csv   # text (default), json or csv; exit 1 on errors
-uv run sensebank export-6ss deck/ seed_data.yaml           # reproduces the seed file
-```
-
-`import-6ss` records each word's source as `six-second-scribbles seed_data.yaml @ <commit>`
-(`--commit` overrides the commit read from git). `--quality-tests` takes the allowlists of the
-Six Second Scribbles quality tests as deck rules. Exit codes: 0 clean, 1 errors found,
-2 usage error, 3 could not run.
-
-`sensebank info deck/` lists a deck's locales and groups. `--version` prints the installed package version.
-
-### JSON output
-
-Every command takes `--format json` (`import-6ss`, `export-6ss`, `info`, `request`, `review-sheet`, `check`, `apply`)
-and then prints exactly one object on stdout: `schema_version`, `command`, the result, and `errors`, a list of
-`{message, help}` (`help` is null when no fix is known). A run that fails (exit 2 or 3) prints the object with only
-`schema_version`, `command` and `errors`, and stderr stays empty. `import-6ss`, `export-6ss`, `request` and
-`review-sheet` report `path` and `counts`; with `--format json`, `request` and `review-sheet` need `-o`, as stdout holds
-the JSON. [tests/output.schema.json](tests/output.schema.json) is the JSON Schema; a test validates real output against
-it. An added field is not a breaking change; a removed or retyped one bumps `schema_version`.
-
-`apply` and `review-sheet` read `-` as stdin, so the loop needs no temp files:
+You need [uv](https://docs.astral.sh/uv/). Run the latest version from GitHub without installing it:
 
 ```sh
-uv run sensebank request deck/ nl | model | uv run sensebank review-sheet deck/ - -o decisions.csv
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank --help
 ```
 
-### Review loop
+To keep it installed, run `uv tool install git+https://github.com/simonvanlierde/sensebank`.
+
+## Try it
+
+The repository ships a small deck, `examples/household`: three household products in English, Dutch and French.
+Clone it and check the deck:
 
 ```sh
-uv run sensebank request deck/ nl --group animals -o nl.md        # prompt file, no model is called
-# a person or a local model answers it; the reply holds a csv block: id,field,proposed,note
-uv run sensebank review-sheet deck/ reply.md -o decisions.csv     # shared decision columns, decision empty
-# a person fills decision (accept, reject, edit) and edited
-uv run sensebank apply deck/ decisions.csv --dry-run              # every row accounted; exit 1 if any rejected
-uv run sensebank apply deck/ decisions.csv --reviewer "name"      # writes the deck, records provenance
+git clone https://github.com/simonvanlierde/sensebank
+cd sensebank
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank check examples/household
 ```
 
-`apply` rejects stale rows (the field changed since the sheet), unknown ids and any change that
-creates a group error, and skips declined, undecided and already applied rows. Rows apply in order, so a second row on the same entry and field is stale: list a row that gives an
-alias up before the one that receives it, or run the sheet twice. See the
-[design](docs/design.md#review-loop) for the formats.
+The check exits 1 with two errors. In French, "portable" is an alias of both the mobile phone and the laptop, so an
+answer of "portable" cannot tell the two apart.
 
-## Scope
-
-Concept entries: a stable entry id, an English gloss, language labels and accepted answers, provenance, review state and group membership.
-
-Contextual group review and checks for conflicting accepted answers, duplicate aliases and unknown entries. Wikidata and Wiktionary supply candidates for a person to consider.
-
-A simple local web UI is planned for reviewing findings, editing proposed wording
-and accepting or rejecting changes. CSV remains an alternative for the same review.
-
-## Development
-
-Install uv and just, then run:
+The review loop fixes it in three steps. First, write the review prompt for a person or a local model:
 
 ```sh
-just py-sync
-uv tool install prek
-prek install
-just check
-just hooks
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank request examples/household fr --output fr-prompt.md
 ```
+
+`examples/reply-fr.md` is a reply to that prompt. Merge it into a decision sheet:
+
+```sh
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank review-sheet examples/household examples/reply-fr.md --output decisions.csv
+```
+
+Open `decisions.csv` and write `accept` in the `decision` column. Then preview the change:
+
+```sh
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank apply examples/household decisions.csv --dry-run
+```
+
+Drop `--dry-run` and add `--reviewer orcid:<your ORCID iD>` to write the deck. `apply` refuses a stale row and any change that
+creates a new error, and then exits 1.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `info DECK` | list the deck's locales and groups |
+| `check DECK` | run the group checks; exit 1 on errors |
+| `request DECK LOCALE` | write the review prompt for one locale |
+| `review-sheet DECK REPLY` | merge a reply into the shared decision CSV |
+| `apply DECK DECISIONS` | apply the decisions a person made; exit 1 when rows were rejected |
+| `import-6ss SEED DECK` | import a Six Second Scribbles `seed_data.yaml` into a deck |
+| `export-6ss DECK SEED` | write a deck back as a `seed_data.yaml`, byte for byte |
+
+Exit codes: 0 clean, 1 errors found or rows rejected, 2 usage error, 3 could not run. `sensebank <command> --help`
+lists each command's options with an example.
+
+Every command takes `--format json` and then prints exactly one object on stdout: `schema_version`, `command`, the
+result and `errors`, a list of `{message, help}`. A failed run (exit 2 or 3) prints the object with only
+`schema_version`, `command` and `errors`. [tests/output.schema.json](tests/output.schema.json) is the JSON Schema.
+With `--format json`, `request` and `review-sheet` need `--output`. `apply` and `review-sheet` read `-` as stdin.
+
+The [design](docs/design.md) has the deck format, every check and the rules of the review loop.
+
+## Contributing
+
+Setup, checks and maintainer tasks are in [DEVELOPMENT.md](DEVELOPMENT.md). The process is in
+[CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
