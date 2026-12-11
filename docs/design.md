@@ -31,7 +31,7 @@ read; concepts sit in one file because several groups share a concept (`zint` in
 See `src/sensebank/model.py`.
 
 - **Concept**: `id` (stable, `[a-z0-9_-]`), `gloss` (English), optional `wikidata {qid, review}`,
-  `locales`. A missing Wikidata link never blocks an entry, and a link identifies the concept; it
+  optional `iri` (the concept's IRI in the SKOS scheme it was imported from), `locales`. A missing Wikidata link never blocks an entry, and a link identifies the concept; it
   does not define accepted answers.
 - **Localized** (one concept in one locale): `label`, `aliases` (the other accepted answers),
   `source` (a key of `deck.yaml` `sources`), `review` (`unreviewed`, `accepted`, `rejected`) and
@@ -183,6 +183,35 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
 
 A person's accept is recorded as review `accepted`. That says the person took the proposal, not that a
 native speaker verified it.
+
+## SKOS in, alias side files out
+
+- **`import-skos SCHEME OUTDIR [--name NAME]`** reads a SKOS file (Turtle, or any RDF format rdflib
+  guesses from the suffix) into a deck. Each live concept becomes a concept with its IRI kept as `iri`
+  and the id `<scheme slug>-<local id>` (`components-c0001` for `.../components/c0001`). Each language
+  with a `skos:prefLabel` becomes an entry: the prefLabel is its label and the `altLabel` and
+  `hiddenLabel` in that language are its accepted aliases. Each concept scheme is a source with its
+  title, licence (`dcterms:license` as an SPDX id where known) and `owl:versionInfo` as the snapshot;
+  hidden labels carry the scheme's second source, `<source>-hidden`, as a per-word override, so the
+  label kind survives the import. Concepts marked `owl:deprecated true` are skipped. Groups are the
+  `skos:Collection`s; a concept in none joins the family of its top `skos:broader` ancestor. Counts of
+  what was left out (deprecated concepts, labels without a language tag, aliases in a language with
+  no prefLabel) are printed with the result.
+- **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the
+  alias-layer format of r9lab-vocabulary's decision 0011: `OUTDIR/<layer>/<lang>.yaml` and one
+  decision log per layer, `OUTDIR/<layer>/decisions/<date>-<SLUG>.jsonl`. `VERDICTS` is JSON Lines,
+  one verdict on one candidate per line; `src/sensebank/aliases.py` lists its keys. Every verdict is
+  logged, rejected (`reviewer_agreement` -1) and unsure (0) ones too. An accept becomes an `accepted`
+  row, an unsure verdict a `proposed` row, and a reject removes the candidate's row; the last verdict
+  in a batch decides. An accepted word must already be an alias of its deck entry (run `apply` first).
+  The source's licence picks the layer: CC BY-SA 4.0 goes only to `kaikki`, CC0 to `wikidata` (a
+  wikidata.org source) or `curated`, and any other licence is refused. Existing side files are merged
+  (their comments are not kept); a log that exists is never rewritten. Every file is checked against
+  the vendored schemas before anything is written.
+- The schemas and the shared fixture are copied unchanged from r9lab-vocabulary;
+  `src/sensebank/alias_contract/SOURCE` names the commit and `tests/test_alias_contract.py` checks the
+  copies. `tests/test_skos.py` runs r9lab-vocabulary's own alias loader on the exported files when
+  `R9LAB_VOCABULARY` names a checkout of it.
 
 ## Simple web review
 

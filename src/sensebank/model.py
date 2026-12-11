@@ -70,6 +70,7 @@ class Concept:
     gloss: str
     locales: dict[str, Localized] = field(default_factory=dict)
     wikidata: Wikidata | None = None
+    iri: str = ""  # the concept's IRI in the scheme it was imported from; its stable id there
 
 
 @dataclass
@@ -265,11 +266,13 @@ def concept_from_dict(d: Any) -> Concept:  # noqa: ANN401
         raise DeckError(msg)
     raw = _map(d["locales"] or {}, f"{where}: locales")
     locales = {_text(loc, f"{where}: locale"): _localized(e, f"{where}/{loc}") for loc, e in raw.items()}
-    return Concept(cid, _str(d, "gloss", where), locales, wikidata)
+    return Concept(cid, _str(d, "gloss", where), locales, wikidata, _str(d, "iri", where, ""))
 
 
 def concept_to_dict(c: Concept) -> dict[str, Any]:
     d: dict[str, Any] = {"id": c.id, "gloss": c.gloss}
+    if c.iri:
+        d["iri"] = c.iri
     if c.wikidata:
         d["wikidata"] = {"qid": c.wikidata.qid, "review": c.wikidata.review}
     locales: dict[str, Any] = {}

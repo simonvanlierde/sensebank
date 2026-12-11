@@ -1,4 +1,4 @@
-"""Command line: import-6ss, export-6ss, info, check, request, review-sheet, apply."""
+"""Command line: import-6ss, export-6ss, import-skos, export-aliases, info, check, request, review-sheet, apply."""
 
 from __future__ import annotations
 
@@ -28,7 +28,9 @@ if TYPE_CHECKING:
     from typing import NoReturn
 
 EXIT_FINDINGS, EXIT_USAGE, EXIT_FAILED = 1, 2, 3
-COMMANDS = ("import-6ss", "export-6ss", "info", "check", "request", "review-sheet", "apply")
+COMMANDS = (
+    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "apply",
+)  # fmt: skip
 FORMATS = ("text", "json", "csv")
 
 
@@ -81,6 +83,20 @@ def _parser() -> argparse.ArgumentParser:
     exp.add_argument("deck", type=Path)
     exp.add_argument("seed", type=Path)
     exp.add_argument("--format", choices=("text", "json"), default="text")
+    sk = sub.add_parser("import-skos", help="import a SKOS scheme (Turtle or another RDF file) into a deck directory",
+                        epilog="example: sensebank import-skos r9lab-vocabulary.ttl deck/")  # fmt: skip
+    sk.add_argument("scheme", type=Path)
+    sk.add_argument("outdir", type=Path)
+    sk.add_argument("--name", help="deck name (default: the file name without its suffix)")
+    sk.add_argument("--format", choices=("text", "json"), default="text")
+    ea = sub.add_parser("export-aliases", help="write reviewed aliases as alias side files and their logs",
+                        epilog="example: sensebank export-aliases deck/ verdicts.jsonl out/ --batch b1")  # fmt: skip
+    ea.add_argument("deck", type=Path)
+    ea.add_argument("verdicts", help="JSON Lines, one verdict per line (docs/design.md); - reads stdin")
+    ea.add_argument("outdir", type=Path, help="the aliases folder: <layer>/<lang>.yaml and <layer>/decisions/")
+    ea.add_argument("--batch", required=True, metavar="SLUG", help="names the decision logs <date>-<SLUG>.jsonl")
+    ea.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="date in the log file names (default: today)")
+    ea.add_argument("--format", choices=("text", "json"), default="text")
     info = sub.add_parser("info", help="list a deck's locales and groups",
                           epilog="example: sensebank info deck/ --format json")  # fmt: skip
     info.add_argument("deck", type=Path)
@@ -152,7 +168,15 @@ def _info(deck: Deck, path: Path, fmt_: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per command
+def _date(value: str | None) -> str:
+    try:
+        return dt.date.fromisoformat(value).isoformat() if value else dt.datetime.now(dt.UTC).date().isoformat()
+    except ValueError as err:
+        msg = f"--date: {err}"
+        raise UsageError(msg) from err
+
+
+def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, C901 # one return per command
     if args.command in ("request", "review-sheet") and args.format == "json" and args.output is None:
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
@@ -167,6 +191,31 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         deck = load_deck(args.deck)
         args.seed.write_text(yaml.safe_dump(export_6ss(deck), sort_keys=False, allow_unicode=True), encoding="utf-8")
         _report(args, args.seed, {"concepts": len(deck.concepts), "groups": len(deck.groups)})
+        return 0
+    if args.command == "import-skos":
+        # rdflib and jsonschema load only for the commands that use them: they would slow every other one.
+        from rdflib import Graph  # noqa: PLC0415
+        from rdflib.util import guess_format  # noqa: PLC0415
+
+        from sensebank.skos import import_skos  # noqa: PLC0415
+
+        g = Graph().parse(args.scheme, format=guess_format(str(args.scheme)) or "turtle")
+        deck, skipped = import_skos(g, args.name or args.scheme.stem)
+        save_deck(deck, args.outdir)
+        _report(args, args.outdir, {"concepts": len(deck.concepts), "groups": len(deck.groups), **skipped})
+        return 0
+    if args.command == "export-aliases":
+        from sensebank import aliases  # noqa: PLC0415
+
+        verdicts = aliases.read_verdicts(_read_input(args.verdicts))
+        try:
+            files, counts = aliases.export_aliases(
+                load_deck(args.deck), verdicts, args.outdir, batch=args.batch, date=_date(args.date)
+            )
+        except aliases.AliasError as err:
+            raise UsageError(str(err)) from err
+        aliases.write(files)
+        _report(args, args.outdir, counts)
         return 0
     if args.command == "info":
         sys.stdout.write(_info(load_deck(args.deck), args.deck, args.format))
@@ -183,15 +232,7 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911 # one return per com
         _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
         return 0
     if args.command == "apply":
-        try:
-            date = (
-                dt.date.fromisoformat(args.date).isoformat()
-                if args.date
-                else dt.datetime.now(dt.UTC).date().isoformat()
-            )
-        except ValueError as err:
-            msg = f"--date: {err}"
-            raise UsageError(msg) from err
+        date = _date(args.date)
         rows = applying.read_decisions(_read_input(args.decisions))
         outcomes, written = applying.apply_file(
             args.deck, rows, reviewer=args.reviewer, date=date, dry_run=args.dry_run
