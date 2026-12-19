@@ -322,6 +322,9 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912, PLR0915, C
         from sensebank.decide import decide  # noqa: PLC0415
 
         candidates = read_proposals(_read_input(args.candidates))
+        if not any(c["source_id"] for c in candidates):
+            msg = f"{args.candidates} has no source_id: not a --candidates file"
+            raise UsageError(msg, "pass the file given to `request --candidates`")
         sheet, counts, strays = decide(load_deck(args.deck), candidates, read_proposals(_read_input(args.reply)))
         for stray in strays:
             print(f"warning: {_terminal_safe(stray)} is no candidate; not proposed", file=sys.stderr)

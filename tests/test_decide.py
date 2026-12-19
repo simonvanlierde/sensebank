@@ -89,3 +89,11 @@ def test_reply_words_are_escaped_on_the_terminal(deck_dir: Path, capsys: Any) ->
     )
     assert main(["decide", str(deck_dir), str(deck_dir.parent / "c.csv"), str(deck_dir.parent / "r.md")]) == 0
     assert "evil\\u202ename" in capsys.readouterr().err
+
+
+def test_candidates_without_source_ids_are_a_usage_error(deck_dir: Path, capsys: Any) -> None:
+    # The reply passed as the candidates, a slip a sheet would not show: no candidate names its entry.
+    (deck_dir.parent / "c.csv").write_text(CANDIDATES.replace(",wd:Q1,", ",,").replace(",wd:Q2,", ",,"), "utf-8")
+    (deck_dir.parent / "r.md").write_text(REPLY, encoding="utf-8")
+    assert main(["decide", str(deck_dir), str(deck_dir.parent / "c.csv"), str(deck_dir.parent / "r.md")]) == 2
+    assert "no source_id" in capsys.readouterr().err
