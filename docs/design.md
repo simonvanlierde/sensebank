@@ -44,8 +44,13 @@ See `src/sensebank/model.py`.
 - **Rules**: `unique_answers` (no answer accepted by two members), `alias_distinct` (no alias equal
   to its label or another alias). `shared_answers` lists `{locale, answer, concepts}` for an
   answer that truly names several members; an allowance that no collision needs is reported.
-  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`, and `symbols`, the punctuation a
-  word may hold without a `stray_text` finding (`import-skos` lists those in the scheme's labels).
+  Deck-wide: `cjk_locales`, `junk_tokens`, `names`, `shared_words`, `symbols`, the punctuation a
+  word may hold without a `stray_text` finding (`import-skos` lists those in the scheme's labels), and
+  `normaliser`, how every check decides two words are one. `game` (the default, not written) is the Six
+  Second Scribbles scorer: case and accents fold, and a regular plural is the same answer. `vocabulary`
+  is r9lab-vocabulary's `norm`: NFKC and case fold, and each run of spaces and punctuation is one space,
+  so `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word; accents and plurals stay.
+  `import-skos` sets it, so the deck refuses what the vocabulary's label checks would.
 
 ### Validation
 
@@ -182,9 +187,10 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   entry's needs none.
 - **Reviewer**: `--reviewer` (or `SENSEBANK_REVIEWER`) is `orcid:<ORCID>` for a person, `model:<id>` for a
   model. A person without an ORCID sets a placeholder `orcid:` id in `SENSEBANK_REVIEWER` and keeps it. A
-  model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: its header holds the
-  template's sha256, which the log records. A model may `edit` only to keep some proposed words: it cannot
-  write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
+  model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: the log records the
+  sha256 of the whole rendered file, read with LF line ends so a CRLF checkout logs the same hash, and two
+  locales or groups from one template log two hashes. A model may `edit` only to keep some proposed words:
+  it cannot write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
   nothing written, on a dry run too.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
@@ -248,7 +254,9 @@ verdicts (null when both raters used one verdict only).
   hidden labels carry the scheme's second source, `<source>-hidden`, as a per-word override, so the
   label kind survives the import. Concepts marked `owl:deprecated true` are skipped. Groups are the
   concept schemes, each with all its concepts (the scope in which r9lab-vocabulary allows one alias
-  one concept), and the `skos:Collection`s. Counts of
+  one concept), and the `skos:Collection`s. The deck's `normaliser` is `vocabulary`. When any concept
+  has a Wikidata `skos:exactMatch`, the deck gets a CC0 `wikidata` source, the proposer that `apply
+  --proposer wikidata` names for candidates fetched by those links. Counts of
   what was left out (deprecated concepts, labels without a language tag, aliases in a language with
   no prefLabel) are printed with the result.
 - **`export-aliases DECK VERDICTS OUTDIR --batch SLUG [--date]`** writes reviewed aliases in the

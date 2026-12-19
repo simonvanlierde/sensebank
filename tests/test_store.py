@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
 from sensebank.model import DeckError
 from sensebank.sixss import export_6ss, import_6ss
@@ -83,3 +84,18 @@ def test_export_needs_no_wikidata(clean_seed: dict[str, Any]) -> None:
     deck = import_6ss(clean_seed, commit="x")
     deck.concepts[0].wikidata = None  # missing coverage never blocks an entry
     assert export_6ss(deck) == clean_seed
+
+
+def test_a_word_game_deck_file_names_no_normaliser(clean_seed: dict[str, Any], tmp_path: Path) -> None:
+    save_deck(import_6ss(clean_seed, commit="abc1234"), tmp_path / "deck")
+    assert "normaliser" not in (tmp_path / "deck" / "deck.yaml").read_text(encoding="utf-8")
+
+
+def test_an_unknown_normaliser_is_refused(clean_seed: dict[str, Any], tmp_path: Path) -> None:
+    save_deck(import_6ss(clean_seed, commit="abc1234"), tmp_path / "deck")
+    head = tmp_path / "deck" / "deck.yaml"
+    data = yaml.safe_load(head.read_text(encoding="utf-8"))
+    data["rules"] = {"normaliser": "loose"}
+    head.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(DeckError, match="normaliser must be one of game, vocabulary, got 'loose'"):
+        load_deck(tmp_path / "deck")

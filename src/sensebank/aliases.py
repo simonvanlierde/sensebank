@@ -30,6 +30,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 from sensebank import decisions
+from sensebank.match import fold
 from sensebank.store import dump_yaml
 
 if TYPE_CHECKING:
@@ -127,7 +128,8 @@ def _log_line(
         raise AliasError(msg)
     label = v["object_label"]
     entry = concept.locales.get(lang)
-    if not pref and entry is not None and label.casefold() == entry.label.casefold():
+    same = entry is not None and fold(label, deck.rules.normaliser) == fold(entry.label, deck.rules.normaliser)
+    if not pref and same:
         msg = f"{where}: {label!r} is the entry's label, not an alias"
         raise AliasError(msg)
     applied = not v.get("comment", "").startswith(NOT_APPLIED)

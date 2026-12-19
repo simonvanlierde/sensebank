@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import functools
+import re
 import unicodedata
+from typing import Literal, get_args
+
+# How a deck decides that two words are one: `game` scores as Six Second Scribbles does, `vocabulary` as
+# r9lab-vocabulary's label checks and reconciliation do, so a deck imported from a scheme refuses what its build would.
+Normaliser = Literal["game", "vocabulary"]
+NORMALISERS: tuple[str, ...] = get_args(Normaliser)
 
 # Languages whose regular plural adds -s or -es; others form plurals differently, so a blind -s
 # would join two unrelated words.
@@ -43,3 +50,23 @@ def same_answer(a: str, b: str, locale: str) -> bool:
     """Whether the game scores `a` and `b` as the same answer in `locale`."""
     language = locale.split("-", maxsplit=1)[0].lower()
     return bool(_variants(normalize(a), language) & _variants(normalize(b), language))
+
+
+def vocabulary_normalize(text: str) -> str:
+    """NFKC, casefolded, each run of spaces and punctuation one space: r9lab-vocabulary's `norm`, kept identical.
+
+    Unlike `normalize`, accents stay, so `café` and `cafe` are two words there.
+    """
+    return re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
+
+
+def fold(text: str, normaliser: Normaliser) -> str:
+    """`text` as the deck's normaliser compares it."""
+    return vocabulary_normalize(text) if normaliser == "vocabulary" else normalize(text)
+
+
+def same_word(a: str, b: str, locale: str, normaliser: Normaliser) -> bool:
+    """Whether a deck with `normaliser` counts `a` and `b` as one word; a vocabulary has no plural folding."""
+    if normaliser == "vocabulary":
+        return vocabulary_normalize(a) == vocabulary_normalize(b)
+    return same_answer(a, b, locale)
