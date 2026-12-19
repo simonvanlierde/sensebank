@@ -147,8 +147,19 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   as error rows, so nothing vanishes. A row for a locale the concept lacks has `(missing)` as its target
   and a message starting `new entry`; its checks run with the entry created, an aliases row together with
   the label row for the same entry. A new entry needs a label row: an aliases row alone fails as
-  `empty_label`. `decision` is left empty: model agreement is not native
+  `empty_label`. A row that fails alone but passes together with the reply's row for the other field of
+  the same entry (a label and an alias that swap a word) is `info`, with the message
+  `passes the group checks with its <field> row`, as `apply` applies the two together. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
+- **`decide DECK CANDIDATES REPLY [-o FILE] [--format text|json]`** writes a decided sheet for a request
+  made with `--candidates`, where the reviewer chose among outside candidates. Every candidate becomes a
+  `review-sheet` row (same columns and checks) with a decision: the candidate label is accepted when the reply
+  keeps it as the label and rejected otherwise; the alias candidates are accepted, rejected, or edited down to
+  the ones the reply keeps, and the entry's own aliases stay. A reply that picks an alias candidate as the
+  label gets an accepted label row for it, and the candidate label it passed over is judged as an alias. A
+  reply word that is no candidate is not proposed and is named on stderr, so the reviewer can only choose,
+  never add. `--format json` needs `-o` and prints `{path, counts}` (entries, entries without a reply, labels
+  switched, rows, words that were no candidate).
 - **`info DECK [--format text|json]`** lists the deck's locales, concept count and groups (id, kind, member count).
 - **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer ID] [--proposer SOURCE] [--proposer-model ID] [--justification TERM] [--prompt FILE] [--date D]`** judges rows
   in order (`DECISIONS` may be `-` for stdin) and writes `concepts.yaml` and `deck.yaml` once, only when a row applied. Every row gets an
@@ -161,7 +172,7 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   missing entry runs after the other rows, so the label row of the same review creates the entry first.
   These are Veriglot's semantics, implemented separately; extract shared code only after both
   implementations show common behaviour.
-- **Fingerprint** is a hash of the one field a row changes. A label row and an aliases row on one
+- **Fingerprint** is a hash of the one field a row changes. The fingerprints of a label row and an aliases row on one
   entry are independent; a second row on a field that an earlier row just changed is stale.
 - **Check gate**: after a change the groups holding the concept are checked again and the deck is
   validated as `save_deck` would, so a dry run and a real run give the same outcome for every row. An
@@ -186,6 +197,17 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   template's sha256, which the log records. A model may `edit` only to keep some proposed words: it cannot
   write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
   nothing written, on a dry run too.
+- Each new alias of a row is judged on its own: a word that would create a group error is left out, listed
+  in the outcome's `refused` with the reason in `detail`, and the rest of the row applies (exit 1). An aliases
+  row alone whose every new alias is refused is rejected whole, so its drops do not apply alone; paired with
+  a label row it still applies, so the swap goes through. The log marks a
+  refused word the reviewer accepted `not applied: invalid`; a word the reviewer rejected gets no such note.
+- A label row and an aliases row of the same concept and locale apply as one change, so a reply can swap
+  the label with an alias, or promote an alias and drop it from the aliases, in either row order. When the
+  two cannot apply together, each is judged alone, but an aliases row that drops the word its label row
+  moves to the label is rejected when that label row does not apply: a swap applies whole or not at all.
+  For the same reason a pair whose aliases row keeps the old label is rejected whole when that word is
+  refused as an alias, since applying the label row would drop it from the entry.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
   up first, or run the same sheet twice; to change one field twice, use two runs.

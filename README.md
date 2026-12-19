@@ -58,13 +58,17 @@ uv run sensebank request deck/ nl --group animals -o nl.md        # prompt file,
 # a person or a local model answers it; the reply holds a csv block: id,field,proposed,note
 uv run sensebank review-sheet deck/ reply.md -o decisions.csv     # shared decision columns, decision empty
 # a person fills decision (accept, reject, edit) and edited
-uv run sensebank apply deck/ decisions.csv --dry-run              # every row accounted; exit 1 if any rejected
+# or, for a request made with --candidates, the reply's choice among the candidates is the decision:
+uv run sensebank decide deck/ candidates-nl.csv reply.md -o decisions.csv
+uv run sensebank apply deck/ decisions.csv --dry-run              # every row accounted; exit 1 if any row or word refused
 uv run sensebank apply deck/ decisions.csv --reviewer orcid:0000-0002-1825-0097 --proposer kaikki  # writes the deck and decisions/*.jsonl
 uv run sensebank log-stats deck/                                  # verdicts per rater, agreement between raters
 ```
 
 `apply` rejects stale rows (the field changed since the sheet), unknown ids and any change that
-creates a group error, and skips declined, undecided and already applied rows. Rows apply in order, so a second row on the same entry and field is stale: list a row that gives an
+creates a group error, and skips declined, undecided and already applied rows. It judges each new alias
+on its own: a word that breaks a group check is left out (`refused`, exit 1) and the rest of its row applies.
+A label row and an aliases row of one entry apply as one change, so a word can move between them. Rows apply in order, so a second row on the same entry and field is stale: list a row that gives an
 alias up before the one that receives it, or run the sheet twice. See the
 [design](docs/design.md#review-loop) for the formats.
 

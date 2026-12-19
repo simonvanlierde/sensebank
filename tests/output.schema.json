@@ -6,7 +6,7 @@
   "required": ["schema_version", "command", "errors"],
   "properties": {
     "schema_version": { "const": 1 },
-    "command": { "description": "Empty when the arguments named no known command.", "enum": ["", "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "apply", "log-stats"] },
+    "command": { "description": "Empty when the arguments named no known command.", "enum": ["", "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "decide", "apply", "log-stats"] },
     "errors": {
       "type": "array",
       "items": {
@@ -18,7 +18,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "command": { "description": "Empty when the arguments named no known command.", "enum": ["", "import-6ss", "export-6ss", "import-skos", "export-aliases", "request", "review-sheet"] }, "errors": { "maxItems": 0 } }, "required": ["command"] },
+      "if": { "properties": { "command": { "description": "Empty when the arguments named no known command.", "enum": ["", "import-6ss", "export-6ss", "import-skos", "export-aliases", "request", "review-sheet", "decide"] }, "errors": { "maxItems": 0 } }, "required": ["command"] },
       "then": { "required": ["path", "counts"], "properties": { "path": { "type": "string" }, "counts": { "$ref": "#/$defs/counts" } } }
     },
     {
@@ -70,7 +70,7 @@
           "summary": { "$ref": "#/$defs/counts" },
           "outcomes": {
             "type": "array",
-            "items": { "type": "object", "required": ["id", "status"], "properties": { "status": { "enum": ["applied", "rejected", "skipped"] } } }
+            "items": { "type": "object", "required": ["id", "status", "refused"], "properties": { "status": { "enum": ["applied", "rejected", "skipped"] }, "refused": { "type": "array", "items": { "type": "string" } } } }
           }
         }
       }

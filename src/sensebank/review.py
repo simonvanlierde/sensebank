@@ -155,15 +155,18 @@ def try_change(
     *,
     keep: bool,
     source: Source = PENDING,
+    also: dict[str, str | list[str]] | None = None,
 ) -> list[str]:
     """Set one field and return why it is not allowed. The change stays only when allowed and `keep`.
 
+    `also` sets more fields of the same entry in the same change, so a label and an alias can swap a word.
     A locale the concept lacks gets a new entry from `source`, reviewed, which is removed again unless kept.
     """
     concept = deck.concept(concept_id)
     if concept is None or locale not in deck.locales:
         return [f"no entry {concept_id}/{locale}"]
-    if problems := word_problems(value):
+    changes = {field: value, **(also or {})}
+    if problems := [p for v in changes.values() for p in word_problems(v)]:
         return problems
     view = replace(scope(deck, concept_id), sources={source.id: source} | deck.sources)
     before = error_keys(view)
@@ -172,7 +175,8 @@ def try_change(
         concept.locales[locale] = Localized("", source=source.id, review="accepted")
     entry = concept.locales[locale]
     old = (entry.label, list(entry.aliases))
-    set_field(entry, field, value)
+    for name, v in changes.items():
+        set_field(entry, name, v)
     try:
         validate_deck(view)
     except DeckError as err:
@@ -271,6 +275,9 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
     columns = [*CSV_COLUMNS, "source_id"] if any(p.get("source_id") for p in proposals) else CSV_COLUMNS
     new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
     members = {g.id: set(g.members) for g in deck.groups}
+    first: dict[tuple[str, str], str] = {}  # the reply's first proposal per entry and field, as `apply` pairs them
+    for p in proposals:
+        first.setdefault((p["id"], p["field"]), p["proposed"])
     out = io.StringIO()
     writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n", extrasaction="ignore")
     writer.writeheader()
@@ -295,6 +302,8 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
             english = concept.locales.get("en")
             # A new entry's aliases are checked against the label proposed for it in the same reply.
             label = new_labels.get(p["id"]) if entry is None and field == "aliases" else None
+            other = "aliases" if field == "label" else "label"
+            partner = first.get((p["id"], other)) if entry is not None else None
             if not p["proposed"]:
                 problems = ["proposed is empty"]
             elif label and not try_change(deck, concept_id, locale, "label", label, keep=True):
@@ -302,7 +311,13 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
                 del concept.locales[locale]
             else:
                 problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
-            message = "; ".join(problems) or "passes the group checks"
+            value = parse_value(field, p["proposed"])
+            also = {other: parse_value(other, partner)} if partner else None
+            # A label and an alias that swap a word pass together, as `apply` applies them.
+            if problems and also and not try_change(deck, concept_id, locale, field, value, keep=False, also=also):
+                problems, message = [], f"passes the group checks with its {other} row"
+            else:
+                message = "; ".join(problems) or "passes the group checks"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,
                 "severity": "error" if problems else "info",

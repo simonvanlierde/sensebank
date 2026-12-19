@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 EXIT_FINDINGS, EXIT_USAGE, EXIT_FAILED = 1, 2, 3
 COMMANDS = (
-    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "apply",
-    "log-stats",
+    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "decide",
+    "apply", "log-stats",
 )  # fmt: skip
 FORMATS = ("text", "json", "csv")
 
@@ -51,6 +51,14 @@ class _Parser(argparse.ArgumentParser):
         command = next((a for a in argv if not a.startswith("-")), "")
         sys.stdout.write(fmt.envelope(command if command in COMMANDS else "", errors=[message]))
         sys.exit(EXIT_USAGE)
+
+
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+def _terminal_safe(text: str) -> str:
+    """Reply text echoed to a terminal, with control, line-separator and bidi characters escaped."""
+    return _UNSAFE.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), text)
 
 
 def _commit_of(path: Path) -> str:
@@ -76,7 +84,8 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     p = _Parser(
         prog="sensebank",
         description="Multilingual word lists with concept context and group rules.",
-        epilog="exit codes: 0 clean, 1 check found errors or apply rejected rows, 2 usage error, 3 could not run",
+        epilog="exit codes: 0 clean, 1 check found errors or apply refused rows or words, 2 usage error, "
+        "3 could not run",
     )
     p.add_argument("--version", action="version", version=f"sensebank {_version('sensebank')}")
     sub = p.add_subparsers(dest="command", required=True, parser_class=_Parser)
@@ -135,7 +144,16 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     sheet.add_argument("proposals", help="the reply to `request`: CSV, or text with a fenced csv block; - reads stdin")
     sheet.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
     sheet.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
-    app = sub.add_parser("apply", help="apply a decision CSV; exit 1 when rows were rejected",
+    dec = sub.add_parser("decide", help="turn a reply on outside candidates into a decided review sheet",
+                         epilog="every candidate becomes a row, decided by what the reply kept; reply words that are "
+                         "no candidate are not proposed and are listed on stderr. "
+                         "example: sensebank decide deck/ candidates-nl.csv reply-nl.md -o decided-nl.csv")  # fmt: skip
+    dec.add_argument("deck", type=Path)
+    dec.add_argument("candidates", help="the --candidates file given to `request`; - reads stdin")
+    dec.add_argument("reply", help="the reviewer's reply to that request; - reads stdin")
+    dec.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
+    dec.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
+    app = sub.add_parser("apply", help="apply a decision CSV; exit 1 when rows or words were refused",
                          epilog="example: sensebank apply deck/ decisions.csv --dry-run --format json")  # fmt: skip
     app.add_argument("deck", type=Path)
     app.add_argument("decisions", help="the decision CSV; - reads stdin")
@@ -170,6 +188,15 @@ def _read_input(name: str) -> str:
     except UnicodeDecodeError as err:
         msg = f"{'stdin' if name == '-' else name} is not UTF-8"
         raise UsageError(msg) from err
+
+
+def _proposals(name: str) -> list[dict[str, str]]:
+    """The proposal rows of file `name` (`-` is stdin); a usage error names the input it is about."""
+    try:
+        return read_proposals(_read_input(name))
+    except UsageError as err:
+        msg = f"{'stdin' if name == '-' else name}: {err}"
+        raise UsageError(msg, err.help) from err
 
 
 def _report(args: argparse.Namespace, path: Path, counts: dict[str, int]) -> None:
@@ -221,7 +248,7 @@ def _apply(args: argparse.Namespace) -> int:
     )  # fmt: skip
     render = applying.to_json if args.format == "json" else applying.to_text
     sys.stdout.write(render(outcomes, dry_run=args.dry_run, written=written, log=log))
-    return EXIT_FINDINGS if any(o.status == "rejected" for o in outcomes) else 0
+    return EXIT_FINDINGS if any(o.status == "rejected" or o.refused for o in outcomes) else 0
 
 
 def _log_stats(deck: Path, fmt_: str) -> str:
@@ -240,8 +267,8 @@ def _log_stats(deck: Path, fmt_: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915, C901 # one branch per command
-    if args.command in ("request", "review-sheet") and args.format == "json" and args.output is None:
+def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912, PLR0915, C901 # one branch per command
+    if args.command in ("request", "review-sheet", "decide") and args.format == "json" and args.output is None:
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
     if args.command == "import-6ss":
@@ -293,12 +320,27 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915, C901 # one
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
         own = args.deck / TEMPLATE
         template = own.read_bytes() if own.is_file() else None
-        candidates = read_proposals(_read_input(args.candidates)) if args.candidates else None
+        candidates = _proposals(args.candidates) if args.candidates else None
         _emit(args, request(deck, args.locale, args.group, template, candidates), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
-        proposals = read_proposals(_read_input(args.proposals))
+        proposals = _proposals(args.proposals)
         _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
+        return 0
+    if args.command == "decide":
+        from sensebank.decide import decide  # noqa: PLC0415
+
+        if args.candidates == args.reply == "-":
+            msg = "candidates and reply cannot both be read from stdin"
+            raise UsageError(msg, "pass one of them as a file")
+        candidates = _proposals(args.candidates)
+        if not any(c["source_id"] for c in candidates):
+            msg = f"{args.candidates} has no source_id: not a --candidates file"
+            raise UsageError(msg, "pass the file given to `request --candidates`")
+        sheet, counts, strays = decide(load_deck(args.deck), candidates, _proposals(args.reply))
+        for stray in strays:
+            print(f"warning: {_terminal_safe(stray)} is no candidate; not proposed", file=sys.stderr)
+        _emit(args, sheet, counts)
         return 0
     if args.command == "apply":
         return _apply(args)
