@@ -44,26 +44,31 @@ uvx --from git+https://github.com/simonvanlierde/sensebank sensebank request exa
 uvx --from git+https://github.com/simonvanlierde/sensebank sensebank review-sheet examples/household examples/reply-fr.md --output decisions.csv
 ```
 
-Open `decisions.csv` and write `accept` in the `decision` column. Then preview the change:
+Open `decisions.csv` and write `accept` in the `decision` column. Then preview the change, with your ORCID iD as
+the reviewer:
 
 ```sh
-uvx --from git+https://github.com/simonvanlierde/sensebank sensebank apply examples/household decisions.csv --dry-run
+uvx --from git+https://github.com/simonvanlierde/sensebank sensebank apply examples/household decisions.csv --dry-run --reviewer orcid:<your ORCID iD>
 ```
 
-Drop `--dry-run` and add `--reviewer orcid:<your ORCID iD>` to write the deck. `apply` refuses a stale row and any change that
-creates a new error, and then exits 1.
+Drop `--dry-run` to write the deck. `apply` refuses a stale row and any change that creates a new error, and then
+exits 1.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `info DECK` | list the deck's locales and groups |
-| `check DECK` | run the group checks; exit 1 on errors |
-| `request DECK LOCALE` | write the review prompt for one locale |
-| `review-sheet DECK REPLY` | merge a reply into the shared decision CSV |
-| `apply DECK DECISIONS` | apply the decisions a person made; exit 1 when rows were rejected |
-| `import-6ss SEED DECK` | import a Six Second Scribbles `seed_data.yaml` into a deck |
-| `export-6ss DECK SEED` | write a deck back as a `seed_data.yaml`, byte for byte |
+| `info DECK` | list a deck's locales and groups |
+| `check DECK` | run the group checks; exit 1 when there are errors |
+| `request DECK LOCALE` | write the Markdown review prompt for one locale (no model is called) |
+| `review-sheet DECK REPLY` | merge a reviewer's proposal CSV into the shared decision CSV |
+| `decide DECK CANDIDATES REPLY` | turn a reply on outside candidates into a decided review sheet |
+| `apply DECK DECISIONS` | apply a decision CSV; exit 1 when rows or words were refused |
+| `log-stats DECK` | count a deck's logged verdicts and the agreement between raters |
+| `import-skos SCHEME DECK` | import a SKOS scheme (Turtle or another RDF file) into a deck directory |
+| `export-aliases DECK LOG OUTDIR` | write reviewed aliases as alias side files and their logs |
+| `import-6ss SEED DECK` | import a Six Second Scribbles seed_data.yaml into a deck directory |
+| `export-6ss DECK SEED` | write a deck directory as a seed_data.yaml |
 
 Exit codes: 0 clean, 1 errors found or rows rejected, 2 usage error, 3 could not run. `sensebank <command> --help`
 lists each command's options with an example.
@@ -74,6 +79,36 @@ result and `errors`, a list of `{message, help}`. A failed run (exit 2 or 3) pri
 With `--format json`, `request` and `review-sheet` need `--output`. `apply` and `review-sheet` read `-` as stdin.
 
 The [design](docs/design.md) has the deck format, every check and the rules of the review loop.
+
+## Review a vocabulary deck
+
+This path takes a SKOS scheme, such as r9lab-vocabulary's, to reviewed aliases in its alias side files. A person
+or a model picks words from outside candidates, such as Wikidata labels.
+
+```sh
+sensebank import-skos r9lab-vocabulary.ttl deck/ --locale nl
+sensebank request deck/ nl --candidates candidates-nl.csv -o nl.md
+# the reviewer answers nl.md with a csv block that keeps some candidates: reply-nl.md
+sensebank decide deck/ candidates-nl.csv reply-nl.md -o decisions.csv
+sensebank apply deck/ decisions.csv --reviewer orcid:<your ORCID iD> --proposer wikidata --dry-run
+sensebank apply deck/ decisions.csv --reviewer orcid:<your ORCID iD> --proposer wikidata
+sensebank export-aliases deck/ deck/decisions/<date>-<reviewer>.jsonl ../r9lab-vocabulary/vocabulary/aliases/ --batch nl-1
+```
+
+1. `import-skos` makes one entry per concept and language and adds `nl` to review into. It sets the deck's
+   `rules.normaliser` to `vocabulary`, so the checks compare words the way r9lab-vocabulary's label checks do:
+   `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word.
+2. `candidates-nl.csv` has the reply columns plus the entry each word came from: `id,field,proposed,source_id,note`.
+   `request` exits 2 when a candidate names no `nl` entry of the deck.
+3. `decide` turns what the reply kept into decisions, so nobody fills the sheet in by hand. A word in the reply
+   that was no candidate is named on stderr and left out. When a person decides each row instead, use
+   `review-sheet deck/ reply-nl.md -o decisions.csv` and fill in the `decision` column.
+4. `apply` judges each word on its own. It leaves out a word that breaks a group check, applies the rest of its row
+   and exits 1. Each run that writes the deck also writes a decision log to `deck/decisions/`.
+5. `export-aliases` writes the accepted words into the alias layer their licence allows, with a decision log per
+   layer. It exits 2 when that batch's log already exists: a log is written once.
+
+The [design](docs/design.md#skos-in-alias-side-files-out) has the formats and every rule.
 
 ## Contributing
 

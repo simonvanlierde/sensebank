@@ -24,7 +24,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 - With `--format json`, errors are one object on stdout (`errors: [{message, help}]`) and stderr stays empty; every JSON object now has a `command` field, and `check` has an `errors` list like `apply`. `--version` reads the package metadata. The `wrote FILE` line of `import-6ss`, `export-6ss`, `request -o` and `review-sheet -o` moved from stderr to stdout. A usage error from argparse is also the JSON object when the arguments hold `--format json`.
 - `apply` decides per word: an alias that breaks a group check is left out of its row (`refused` in each outcome, exit 1) instead of costing the whole row, and a label row and an aliases row of one entry apply as one change, so a label can swap with an alias; a swap applies whole or not at all. A word the reviewer rejected is no longer logged as `not applied`.
 - `review-sheet` checks a label row and an aliases row of one entry together when a row fails alone, so a label and an alias that swap a word are no longer both marked as errors.
-- The README describes the project as reviewed everyday aliases for formal vocabularies, with install and a first command on the shipped example.
+- The README describes the project as reviewed everyday aliases for formal vocabularies, with install and a first command on the shipped example. Its command table lists every command with its help text (a test compares them), and "Review a vocabulary deck" walks from `import-skos` to `export-aliases`.
 
 ### Fixed
 
