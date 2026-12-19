@@ -128,6 +128,19 @@ def test_a_model_reviewer_logs_its_id_and_the_prompt_hash(mined_dir: Path, capsy
     assert line["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
 
 
+def test_the_prompt_hash_ignores_crlf_line_ends(mined_dir: Path, capsys: Any) -> None:
+    """A request checked out with CRLF line ends logs the hash of the LF file `request` wrote."""
+    prompt = mined_dir.parent / "es.md"
+    assert main(["request", str(mined_dir), "es", "-o", str(prompt)]) == 0
+    capsys.readouterr()
+    lf = prompt.read_bytes()
+    prompt.write_bytes(lf.replace(b"\n", b"\r\n"))
+    row = _row(mined_dir, "glorp", "aliases", "accept", "blobo; glibber")
+    assert _apply(mined_dir, [row], "--proposer", "kaikki-test", "--reviewer", MODEL, "--prompt", str(prompt)) == 0
+    [line] = _log(mined_dir)
+    assert line["prompt_sha256"] == hashlib.sha256(lf).hexdigest()
+
+
 def test_the_prompt_hash_tells_two_requests_from_one_template(mined_dir: Path, capsys: Any) -> None:
     """Two locales rendered from one template are two prompts, so their logs carry two hashes."""
     prompts = {}
