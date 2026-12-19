@@ -11,7 +11,7 @@ from typing import Literal
 
 import pytest
 
-from sensebank.match import fold, normalize, same_answer, same_word
+from sensebank.match import fold, normalize, same_answer, same_word, vocabulary_normalize
 
 
 @pytest.mark.parametrize(
@@ -50,6 +50,10 @@ VOCABULARY_PAIRS = [
     ("battery", "batteries", False),
     ("pile", "piles", False),
     ("ガラス", "カラス", False),
+    ("cafe\u0301", "café", True),  # NFKC composes the accent before folding
+    ("a\u00a0b", "a b", True),  # a no-break space is a space
+    ("x\u200by", "x y", True),  # a zero-width space is not a word character, so it splits
+    ("\u2460", "1", True),
 ]
 R9LAB = os.environ.get("R9LAB_VOCABULARY", "")  # a r9lab-vocabulary checkout with `r9lab_vocabulary.norm`
 
@@ -78,11 +82,13 @@ def test_the_pairs_agree_with_r9lab_vocabulary() -> None:
         pytest.skip("set R9LAB_VOCABULARY to a r9lab-vocabulary checkout to compare with its norm")
     script = (
         "import json, sys; from r9lab_vocabulary.norm import norm\n"
-        "print(json.dumps([norm(a) == norm(b) for a, b, _ in json.loads(sys.argv[1])]))\n"
+        "print(json.dumps([[norm(a), norm(b)] for a, b, _ in json.loads(sys.argv[1])]))\n"
     )
     pairs = json.dumps(VOCABULARY_PAIRS)
     run = subprocess.run(
         ["uv", "run", "--directory", R9LAB, "python", "-c", script, pairs], capture_output=True, text=True, check=False
     )
     assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == [same for _, _, same in VOCABULARY_PAIRS]
+    assert json.loads(run.stdout) == [
+        [vocabulary_normalize(a), vocabulary_normalize(b)] for a, b, _ in VOCABULARY_PAIRS
+    ]
