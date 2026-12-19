@@ -29,6 +29,6 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Removed
 
-- **Breaking**: Python 3.12 is no longer supported. `requires-python` is now `>=3.13`, following SPEC 0, and CI tests 3.13 and 3.14.
+- **Breaking**: Python 3.12 and 3.13 are no longer supported. `requires-python` is now `>=3.14`, the version r9lab-vocabulary requires: the `vocabulary` normaliser reads Unicode tables that differ between Python minors (4,459 of 1,112,064 code points fold differently on 3.13 and 3.14), so a deck checked on another minor could disagree with the vocabulary's build. CI tests 3.14.
 
 [Unreleased]: https://github.com/simonvanlierde/sensebank/commits/main
