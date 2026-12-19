@@ -202,11 +202,15 @@ def _settle(
         else:
             entry.overrides[word] = Override(source=origin.id, review="accepted")
     detail = "; ".join(why for words in refused.values() for why in words)
-    return [
-        (p.index, Outcome(p.row.id, "applied", "", detail if p.ref.field == "aliases" else "",
-                          field_text(entry, p.ref.field), tuple(refused) if p.ref.field == "aliases" else ()))
-        for p in parts
-    ]  # fmt: skip
+
+    def outcome(p: _Pending) -> Outcome:
+        if p.ref.field == "label":
+            return Outcome(p.row.id, "applied", "", text=field_text(entry, "label"))
+        if refused and entry.aliases == old_aliases:  # its partner applied, but nothing of this row did
+            return Outcome(p.row.id, "rejected", "invalid", detail, p.text)
+        return Outcome(p.row.id, "applied", "", detail, field_text(entry, "aliases"), tuple(refused))
+
+    return [(p.index, outcome(p)) for p in parts]
 
 
 def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
