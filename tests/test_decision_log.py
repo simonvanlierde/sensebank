@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -123,10 +124,20 @@ def test_a_model_reviewer_logs_its_id_and_the_prompt_hash(mined_dir: Path, capsy
     row = _row(mined_dir, "glorp", "aliases", "accept", "blobo; glibber")
     assert _apply(mined_dir, [row], "--proposer", "kaikki-test", "--reviewer", MODEL, "--prompt", str(prompt)) == 0
     [line] = _log(mined_dir)
-    header = prompt.read_text(encoding="utf-8").splitlines()[0]
     assert line["reviewer_id"] == MODEL
-    assert f"sha256:{line['prompt_sha256']};" in header
-    assert len(line["prompt_sha256"]) == 64
+    assert line["prompt_sha256"] == hashlib.sha256(prompt.read_bytes()).hexdigest()
+
+
+def test_the_prompt_hash_tells_two_requests_from_one_template(mined_dir: Path, capsys: Any) -> None:
+    """Two locales rendered from one template are two prompts, so their logs carry two hashes."""
+    prompts = {}
+    for locale in ("es", "fr"):
+        assert main(["request", str(mined_dir), locale, "-o", str(mined_dir.parent / f"{locale}.md")]) == 0
+        prompts[locale] = (mined_dir.parent / f"{locale}.md").read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert prompts["es"].splitlines()[0].split(";")[1] == prompts["fr"].splitlines()[0].split(";")[1]  # one template
+    assert decisions.prompt_sha256(prompts["es"]) != decisions.prompt_sha256(prompts["fr"])
+    assert decisions.prompt_sha256("no header\n") is None
 
 
 def test_a_model_reviewer_needs_the_prompt(mined_dir: Path) -> None:

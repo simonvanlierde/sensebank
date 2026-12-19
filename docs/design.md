@@ -182,8 +182,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   entry's needs none.
 - **Reviewer**: `--reviewer` (or `SENSEBANK_REVIEWER`) is `orcid:<ORCID>` for a person, `model:<id>` for a
   model. A person without an ORCID sets a placeholder `orcid:` id in `SENSEBANK_REVIEWER` and keeps it. A
-  model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: its header holds the
-  template's sha256, which the log records. A model may `edit` only to keep some proposed words: it cannot
+  model reviewer needs `--proposer` and `--prompt`, the `request` file it was given: the log records the
+  sha256 of the whole rendered file, so two locales or groups from one template log two hashes. A model may `edit` only to keep some proposed words: it cannot
   write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
   nothing written, on a dry run too.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same

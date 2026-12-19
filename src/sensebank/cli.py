@@ -153,7 +153,7 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     app.add_argument("--justification", default=decisions.DEFAULT_JUSTIFICATION, metavar="TERM",
                      help="how the proposer found the candidates, a SEMAPV term (default: %(default)s)")  # fmt: skip
     app.add_argument("--prompt", type=Path, metavar="FILE",
-                     help="the request file a model reviewer was given; its header holds the prompt hash")  # fmt: skip
+                     help="the request file a model reviewer was given; the log records its sha256")  # fmt: skip
     app.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="review date for the source (default: today)")
     stats = sub.add_parser("log-stats", help="count a deck's logged verdicts and the agreement between raters",
                            epilog="example: sensebank log-stats deck/ --format json")  # fmt: skip

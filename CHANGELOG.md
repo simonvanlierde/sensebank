@@ -23,6 +23,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Fixed
 
+- A model reviewer's `prompt_sha256` is the hash of the rendered request it was given, not of the template, so the Dutch and French requests of one deck no longer log the same hash.
 - Group and alias checks no longer treat Japanese words that differ only by a dakuten or handakuten as the same answer (ガラス and カラス, ばす and はす), matching the Six Second Scribbles scorer. Other accents stay optional, so `café` still matches `cafe`.
 
 ### Removed
