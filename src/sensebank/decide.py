@@ -61,9 +61,11 @@ def decide(
     counts = {"entries": len(candidates), "entries_without_reply": 0, "labels_switched": 0}
     counts["reply_ids_not_candidates"] = len(set(reply) - set(candidates))
 
-    def propose(ident: str, field: str, proposed: list[str], source_id: str, verdict: tuple[str, str]) -> None:
+    def propose(
+        ident: str, field: str, proposed: list[str], source_id: str, verdict: tuple[str, str], note: str = ""
+    ) -> None:
         proposals.append({"id": ident, "field": field, "proposed": SEPARATOR.join(proposed) or NONE,
-                          "source_id": source_id, "note": ""})  # fmt: skip
+                          "source_id": source_id, "note": note})  # fmt: skip
         verdicts.append(verdict)
 
     for ident, c in candidates.items():
@@ -78,7 +80,7 @@ def decide(
             propose(ident, "label", [label], qid, ("accept" if picked == label else "reject", ""))
         if picked and picked != label:
             counts["labels_switched"] += 1
-            propose(ident, "label", [picked], qid, ("accept", ""))
+            propose(ident, "label", [picked], qid, ("accept", ""), "the reply picked this candidate as the label")
         # A candidate label the reply passed over is still a candidate alias.
         offered = [w for w in ([label] if label and picked != label else []) + aliases if w != picked]
         if not offered:
