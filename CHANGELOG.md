@@ -18,7 +18,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Changed
 
-- A deck's `rules` take a `normaliser`: `game` (default) keeps the Six Second Scribbles scorer, `vocabulary` folds words as r9lab-vocabulary's label checks do, so hyphens and punctuation count as a space and accents and plurals stay distinct. `import-skos` sets `vocabulary`, so `check`, `review-sheet` and `apply` refuse an alias the vocabulary's build would read as its label, and adds a `wikidata` source when any concept links to Wikidata, so `apply --proposer wikidata` works on the imported deck.
+- A deck's `rules` take a `normaliser`: `game` (default) keeps the Six Second Scribbles scorer, `vocabulary` folds words as r9lab-vocabulary's label checks do, so hyphens and punctuation count as a space, accents on Latin letters fold (`café` is `cafe`), katakana reads as hiragana, and plurals and the marks of other scripts stay distinct. `import-skos` sets `vocabulary`, so `check`, `review-sheet` and `apply` refuse an alias the vocabulary's build would read as its label, and adds a `wikidata` source when any concept links to Wikidata, so `apply --proposer wikidata` works on the imported deck.
 - **Breaking**: `apply --reviewer` is now an `orcid:` or `model:` id (default `SENSEBANK_REVIEWER`) and is required. An accepted word keeps the source and licence of its candidate (`--proposer`) instead of taking the review as its source; only words the reviewer wrote get the review source. The `request` header carries the full sha256 of the template.
 - With `--format json`, errors are one object on stdout (`errors: [{message, help}]`) and stderr stays empty; every JSON object now has a `command` field, and `check` has an `errors` list like `apply`. `--version` reads the package metadata. The `wrote FILE` line of `import-6ss`, `export-6ss`, `request -o` and `review-sheet -o` moved from stderr to stdout. A usage error from argparse is also the JSON object when the arguments hold `--format json`.
 
@@ -29,6 +29,6 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Removed
 
-- **Breaking**: Python 3.12 is no longer supported. `requires-python` is now `>=3.13`, following SPEC 0, and CI tests 3.13 and 3.14.
+- **Breaking**: Python 3.12 and 3.13 are no longer supported. `requires-python` is now `>=3.14`, the version r9lab-vocabulary requires: the `vocabulary` normaliser reads Unicode tables that differ between Python minors (4,459 of 1,112,064 code points fold differently on 3.13 and 3.14), so a deck checked on another minor could disagree with the vocabulary's build. CI tests 3.14.
 
 [Unreleased]: https://github.com/simonvanlierde/sensebank/commits/main

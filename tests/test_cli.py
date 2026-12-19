@@ -5,7 +5,6 @@ import json
 import signal
 import subprocess
 import sys
-import time
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -185,12 +184,30 @@ def test_dash_dot_slash_is_a_file_and_bad_utf8_is_exit_2(
     assert capsys.readouterr().err == "error: ./- is not UTF-8\n"
 
 
+# Runs the CLI as `python -m sensebank.cli` does, with a stdin that writes `ready` to stderr when `apply`
+# starts reading it: from then on a SIGINT lands inside main's handler, however slow start-up is.
+_ANNOUNCE_STDIN_READ = """
+import io, runpy, sys
+
+class Announce(io.BufferedReader):
+    def read(self, size=-1):
+        sys.stderr.write("ready\\n")
+        sys.stderr.flush()
+        return super().read(size)
+
+sys.stdin = io.TextIOWrapper(Announce(io.FileIO(0, closefd=False)))
+sys.argv[0] = "sensebank"
+runpy.run_module("sensebank.cli", run_name="__main__")
+"""
+
+
 def test_sigint_with_json_flushes_the_envelope(deck_dir: Path) -> None:
     proc = subprocess.Popen(
-        [sys.executable, "-m", "sensebank.cli", "apply", str(deck_dir), "-", "--format", "json"],
+        [sys.executable, "-c", _ANNOUNCE_STDIN_READ, "apply", str(deck_dir), "-", "--format", "json"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )  # fmt: skip
-    time.sleep(1.5)  # NOTE: wait until the process reads stdin; a signal sent during start-up skips main's handler
+    assert proc.stderr is not None
+    assert proc.stderr.readline() == b"ready\n"  # a signal sent during start-up would skip main's handler
     proc.send_signal(signal.SIGINT)
     out, _ = proc.communicate(timeout=10)
     assert proc.returncode == -signal.SIGINT
