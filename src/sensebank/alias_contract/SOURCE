@@ -1,5 +1,5 @@
-Copied byte for byte from simonvanlierde/r9lab-vocabulary, branch alias-layer-contract,
-commit c4aab9d (docs/decisions/0011-alias-layers.md is the contract):
+Copied byte for byte from simonvanlierde/r9lab-vocabulary, branch alias-pref-labels,
+commit 17ac469 (docs/decisions/0011-alias-layers.md is the contract):
 
   schemas/alias-file.schema.json      -> src/sensebank/alias_contract/alias-file.schema.json
   schemas/alias-decision.schema.json  -> src/sensebank/alias_contract/alias-decision.schema.json
@@ -8,12 +8,12 @@ commit c4aab9d (docs/decisions/0011-alias-layers.md is the contract):
 Do not edit them here: change them there and copy them again. tests/test_alias_contract.py
 checks the copies against the sha256 sums below.
 
-b2dbaa94a052d6a228523057cf2e6e397d0fd4de2006bcf3b71fb4051ac839cc  src/sensebank/alias_contract/alias-decision.schema.json
-38fa9db547204be3cec4fc13345904170e6c66646f760abbe5f3635c7a36eabe  src/sensebank/alias_contract/alias-file.schema.json
+524c1595cb0f02be30b8420fed65f9ef4f63685404a46b2a4cca630d84feeb7e  src/sensebank/alias_contract/alias-decision.schema.json
+a4b1e4f1f9b911fdea1913d27ff23e459f1e4cad2d0b5b9cb6a3126e563d89ab  src/sensebank/alias_contract/alias-file.schema.json
 73b488ae3b60092c3b9666ea40ca3515eb39e166b8ce6ecda34ba7fbf7434904  tests/fixtures/alias-contract/aliases/curated/decisions/2026-12-10-contract.jsonl
 636061c089884092bf3101af419fcf6333709be46d18515f19b69f2480ec1b8d  tests/fixtures/alias-contract/aliases/curated/en.yaml
 6e48d1bfb8f1168eee2706b060d06adca4638ffdd34aa444f974b1cc05af39f1  tests/fixtures/alias-contract/aliases/kaikki/decisions/2026-12-10-contract.jsonl
 0b2595c332654fa92be8269006b3d034b7d717e0c1919048a501991beb137663  tests/fixtures/alias-contract/aliases/kaikki/fr.yaml
-852276952bf56b156c81680a02846679f69d22293e83f054876c5dcbcd4d2c34  tests/fixtures/alias-contract/aliases/wikidata/decisions/2026-12-10-contract.jsonl
+a69b177e0b0d20e6a07251a5f4519b4be024afb130b3a3324c7d273cc2c3197b  tests/fixtures/alias-contract/aliases/wikidata/decisions/2026-12-10-contract.jsonl
 e283e8cd23f10f8943ea0a6c46c114e5b193fe177af51cc50a919b3b85552a6b  tests/fixtures/alias-contract/aliases/wikidata/fr.yaml
-14c42f7124f402a70280823662d8b5a4c772776ce56ed35b5e19316c1ceeb767  tests/fixtures/alias-contract/aliases/wikidata/nl.yaml
+25fba5fb28e155291afdc5f2dce3b1b4767d8033b0424336e1b398f47c5f575f  tests/fixtures/alias-contract/aliases/wikidata/nl.yaml

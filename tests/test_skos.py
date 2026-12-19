@@ -261,3 +261,75 @@ def test_symbols_in_the_scheme_labels_are_not_stray_text() -> None:
     deck, _ = import_skos(Graph().parse(data=ttl, format="turtle"), "t")
     assert deck.rules.symbols == ["(", ")"]
     assert [(f.kind, f.target) for f in check_deck(deck)] == [("stray_text", "PC/ABS"), ("stray_text", "acrylic;")]
+
+
+def test_label_verdicts_become_pref_rows_in_a_cc0_layer_only(tmp_path: Path) -> None:
+    """An nl label verdict is a `kind: pref` row; a share-alike or English label stays out of the side files."""
+    deck_dir, _ = _reviewed(tmp_path)
+    out = tmp_path / "aliases"
+    verdicts = [
+        _verdict(label="batterij", predicate_id="skos:prefLabel"),
+        _verdict(label="accupak", predicate_id="skos:prefLabel", reviewer_agreement=-1),
+        _verdict(label="batterij", predicate_id="skos:prefLabel", source="kaikki", source_id="kaikki:batterij"),
+        _verdict(concept="materials-m0009", lang="en", label="copper", predicate_id="skos:prefLabel"),
+    ]
+    files, counts = export_aliases(load_deck(deck_dir), verdicts, out, batch="b1", date="2026-12-11")
+    write(files)
+    assert (counts["accepted"], counts["rejected"], counts["labels_skipped"]) == (1, 1, 2)
+    rows = read_alias_file(out / "wikidata" / "nl.yaml")["aliases"]
+    assert [(r["label"], r["kind"], r["status"]) for r in rows] == [("batterij", "pref", "accepted")]
+    log = [json.loads(x) for x in (out / "wikidata" / "decisions" / "2026-12-11-b1.jsonl").read_text().splitlines()]
+    assert [(x["object_label"], x["predicate_id"], x["reviewer_agreement"]) for x in log] == [
+        ("batterij", "skos:prefLabel", 1),
+        ("accupak", "skos:prefLabel", -1),
+    ]
+    assert not (out / "kaikki").exists()
+    with pytest.raises(AliasError, match="is not the label of"):
+        export_aliases(
+            load_deck(deck_dir), [_verdict(label="accupak", predicate_id="skos:prefLabel")], out, batch="b2",
+            date="2026-12-11",
+        )  # fmt: skip
+
+
+def test_a_vocabulary_deck_gets_its_own_prompt_and_shows_outside_candidates(tmp_path: Path, capsys: Any) -> None:
+    deck_dir = tmp_path / "deck"
+    assert main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "fr", "--locale", "nl"]) == 0
+    assert load_deck(deck_dir).locales == ["en", "fr", "nl"]
+    assert (deck_dir / "review-request.md").read_text(encoding="utf-8").startswith("# Vocabulary review: $deck")
+    group = next(g.id for g in load_deck(deck_dir).groups if "components-c0002" in g.members)
+    ident = f"{group}:components-c0002:fr"
+    (tmp_path / "wd.csv").write_text(
+        f"id,field,proposed,source_id,note\n{ident},label,batterie,wd:Q2,\n{ident},aliases,accu; pile,wd:Q2,\n",
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    assert main(["request", str(deck_dir), "fr", "--candidates", str(tmp_path / "wd.csv")]) == 0
+    text = capsys.readouterr().out
+    assert "template deck review-request.md" in text.splitlines()[0]
+    assert "| id | English | French | Candidates |" in text
+    assert f"| {ident} |" in text
+    assert "label: batterie [wd:Q2]; aliases: accu [wd:Q2], pile [wd:Q2] |" in text
+    assert "$" not in text
+
+
+def test_an_accepted_pref_replaces_the_earlier_pref_of_its_concept(tmp_path: Path) -> None:
+    deck_dir, _ = _reviewed(tmp_path)
+    out = tmp_path / "aliases"
+    pref = _verdict(label="batterij", predicate_id="skos:prefLabel")
+    write(export_aliases(load_deck(deck_dir), [pref], out, batch="b1", date="2026-12-11")[0])
+    side = out / "wikidata" / "nl.yaml"
+    side.write_text(side.read_text(encoding="utf-8").replace("label: batterij", "label: accupak"), encoding="utf-8")
+    write(export_aliases(load_deck(deck_dir), [pref], out, batch="b2", date="2026-12-11")[0])
+    rows = read_alias_file(side)["aliases"]
+    assert [(r["label"], r["kind"]) for r in rows if r["kind"] == "pref"] == [("batterij", "pref")]
+
+
+def test_request_refuses_candidates_for_no_entry_and_import_a_bad_locale(tmp_path: Path) -> None:
+    deck_dir = tmp_path / "deck"
+    with pytest.raises(SystemExit) as exit_:
+        main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "NL"])
+    assert exit_.value.code == 2
+    assert main(["import-skos", str(FIXTURE), str(deck_dir), "--locale", "fr"]) == 0
+    wrong = "components:components-c0002:nl"  # an nl id offered to the fr request
+    (tmp_path / "wd.csv").write_text(f"id,field,proposed,source_id,note\n{wrong},label,batterij,wd:Q2,\n", "utf-8")
+    assert main(["request", str(deck_dir), "fr", "--candidates", str(tmp_path / "wd.csv")]) == 2

@@ -21,12 +21,15 @@ Six Second Scribbles quality tests as deck rules. Exit codes: 0 clean, 1 errors 
 ### SKOS
 
 ```sh
-uv run sensebank import-skos r9lab-vocabulary.ttl deck/            # one entry per concept and language
+uv run sensebank import-skos r9lab-vocabulary.ttl deck/ --locale nl   # one entry per concept and language
+uv run sensebank request deck/ nl --candidates wikidata-nl.csv -o nl.md  # candidates shown per entry
 uv run sensebank export-aliases deck/ deck/decisions/2026-12-11-orcid-0000-0002-1825-0097.jsonl aliases/ --batch nl-1
 ```
 
 `import-skos` keeps each concept's IRI, its prefLabel, altLabel and hiddenLabel per language, and skips deprecated
-concepts. `export-aliases` writes reviewed aliases as alias side files, one per layer and language, with a decision log
+concepts. `--locale` adds a language to review into, and the deck gets a vocabulary review prompt as its own
+`review-request.md`. `request --candidates` shows outside candidates (a reply-format CSV with `source_id`) beside
+each entry, for the reviewer to pick a preferred label and aliases from. `export-aliases` writes reviewed aliases as alias side files, one per layer and language, with a decision log
 per layer that keeps rejected and unsure verdicts; words under a share-alike licence stay in their own layer. See the
 [design](docs/design.md#skos-in-alias-side-files-out).
 

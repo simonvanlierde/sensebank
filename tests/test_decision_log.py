@@ -183,9 +183,10 @@ def test_deck_side_relaxations_touch_only_the_vocabulary_tree_fields() -> None:
     deck = decisions.validator().schema
     assert isinstance(deck, dict)
     changed = {k for k in deck["properties"] if strict["properties"].get(k) != deck["properties"][k]}
-    assert changed == {"record_id", "subject_id", "source_license", "predicate_id", "source"}
+    assert changed == {"record_id", "subject_id", "source_license", "source"}
     assert deck["required"] == [*strict["required"], "source"]
-    rest = {"properties", "required"}
+    assert "skos:prefLabel" in deck["properties"]["predicate_id"]["enum"]
+    rest = {"properties", "required", "if", "then"}  # if/then: the contract's licence rule on prefLabel
     assert {k: v for k, v in strict.items() if k not in rest} == {k: v for k, v in deck.items() if k not in rest}
 
 
