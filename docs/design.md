@@ -172,7 +172,7 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   missing entry runs after the other rows, so the label row of the same review creates the entry first.
   These are Veriglot's semantics, implemented separately; extract shared code only after both
   implementations show common behaviour.
-- **Fingerprint** is a hash of the one field a row changes. A label row and an aliases row on one
+- **Fingerprint** is a hash of the one field a row changes. The fingerprints of a label row and an aliases row on one
   entry are independent; a second row on a field that an earlier row just changed is stale.
 - **Check gate**: after a change the groups holding the concept are checked again and the deck is
   validated as `save_deck` would, so a dry run and a real run give the same outcome for every row. An
