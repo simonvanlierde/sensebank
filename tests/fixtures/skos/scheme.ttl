@@ -29,7 +29,7 @@ r9-components:c0002 a skos:Concept ;
     skos:broader r9-components:c0001 ;
     skos:prefLabel "lithium-ion battery"@en ;
     skos:altLabel "Li-ion battery"@en, "untagged alias" ;
-    skos:hiddenLabel "lithium ion battery"@en .
+    skos:hiddenLabel "LIB"@en .
 
 r9-components:c0003 a skos:Concept ;
     skos:inScheme r9-components: ;

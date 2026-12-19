@@ -4,6 +4,9 @@
 accepted aliases. Every concept scheme becomes a source carrying its version (`owl:versionInfo`) and licence; hidden
 labels carry a second source of the scheme, `<source>-hidden`, as a per-word override, so the label kind survives.
 The concept IRI is kept on the concept as its stable id. Concepts marked `owl:deprecated true` are left out.
+The deck compares words with the `vocabulary` normaliser, as the scheme's own label checks do. When any concept links
+to Wikidata, the deck gets a `wikidata` source, the proposer `apply --proposer wikidata` names for candidates fetched
+by those links.
 
 Groups are the concept schemes, each holding all its concepts, and the `skos:Collection`s.
 """
@@ -131,7 +134,10 @@ def import_skos(g: Graph, name: str) -> tuple[Deck, dict[str, int]]:
             deck.sources.setdefault(source.id, source)
             if entry.overrides:
                 deck.sources.setdefault(hidden.id, hidden)
+    if any(c.wikidata for c in deck.concepts):
+        deck.sources["wikidata"] = Source("wikidata", "Wikidata", "CC0-1.0", url="https://www.wikidata.org/")
     deck.locales = sorted({lang for c in deck.concepts for lang in c.locales})
+    deck.rules.normaliser = "vocabulary"
     # The scheme's own labels are reviewed text: `polycarbonate/ABS blend` and `acrylic (PMMA)` are not typos.
     deck.rules.symbols = sorted({ch for c in deck.concepts for e in c.locales.values() for ch in e.label} & STRAY)
     deck.groups = _groups(g, live, deck)

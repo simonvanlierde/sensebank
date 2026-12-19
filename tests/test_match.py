@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import unicodedata
 from typing import Literal
 
 import pytest
 
-from sensebank.match import normalize, same_answer
+from sensebank.match import fold, normalize, same_answer, same_word
 
 
 @pytest.mark.parametrize(
@@ -29,3 +32,57 @@ def test_canonical_forms_are_the_same_answer(answer: str, locale: str) -> None:
     assert normalize(unicodedata.normalize("NFD", answer)) == normalize(answer)
     assert same_answer("cafe", "Café", "fr")
     assert same_answer("cafés", "cafe", "fr-FR")
+
+
+# Pairs a vocabulary deck and r9lab-vocabulary's `norm` must read alike: True when the two are one word.
+VOCABULARY_PAIRS = [
+    ("niet-oplaadbare batterij", "niet oplaadbare batterij", True),
+    ("Li-ion battery", "li ion battery", True),
+    ("polycarbonate/ABS blend", "polycarbonate ABS blend", True),
+    ("acrylic (PMMA)", "acrylic PMMA", True),
+    ("printed_circuit board", "printed circuit board", True),
+    ("O'Neill", "o neill", True),
+    ("  kabel ", "Kabel", True),
+    ("\ufb01bre", "fibre", True),  # NFKC unfolds the ligature
+    ("Straße", "STRASSE", True),
+    ("e-waste", "ewaste", False),
+    ("café", "cafe", False),
+    ("battery", "batteries", False),
+    ("pile", "piles", False),
+    ("ガラス", "カラス", False),
+]
+R9LAB = os.environ.get("R9LAB_VOCABULARY", "")  # a r9lab-vocabulary checkout with `r9lab_vocabulary.norm`
+
+
+@pytest.mark.parametrize(("a", "b", "same"), VOCABULARY_PAIRS)
+def test_a_vocabulary_deck_folds_words_as_the_vocabulary_does(a: str, b: str, *, same: bool) -> None:
+    assert (fold(a, "vocabulary") == fold(b, "vocabulary")) is same
+    assert same_word(a, b, "fr", "vocabulary") is same
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "locale", "same"),
+    [
+        ("niet-oplaadbare batterij", "niet oplaadbare batterij", "nl", False),
+        ("café", "cafe", "fr", True),
+        ("cafés", "cafe", "fr", True),
+        ("ガラス", "カラス", "ja", False),
+    ],
+)
+def test_a_word_game_deck_keeps_the_game_scorer(a: str, b: str, locale: str, *, same: bool) -> None:
+    assert same_word(a, b, locale, "game") is same is same_answer(a, b, locale)
+
+
+def test_the_pairs_agree_with_r9lab_vocabulary() -> None:
+    if not R9LAB:
+        pytest.skip("set R9LAB_VOCABULARY to a r9lab-vocabulary checkout to compare with its norm")
+    script = (
+        "import json, sys; from r9lab_vocabulary.norm import norm\n"
+        "print(json.dumps([norm(a) == norm(b) for a, b, _ in json.loads(sys.argv[1])]))\n"
+    )
+    pairs = json.dumps(VOCABULARY_PAIRS)
+    run = subprocess.run(
+        ["uv", "run", "--directory", R9LAB, "python", "-c", script, pairs], capture_output=True, text=True, check=False
+    )
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == [same for _, _, same in VOCABULARY_PAIRS]

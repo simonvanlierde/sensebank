@@ -8,7 +8,7 @@ import string
 from typing import TYPE_CHECKING
 
 from sensebank.findings import Finding
-from sensebank.match import normalize, same_answer
+from sensebank.match import fold, same_word
 
 if TYPE_CHECKING:
     from sensebank.model import Concept, Deck, Group, Localized
@@ -40,6 +40,7 @@ class _Checker:
         self.deck = deck
         self.found: dict[str, Finding] = {}
         self.by_id = {c.id: c for c in deck.concepts}
+        self.normaliser = deck.rules.normaliser
         self.owners: dict[str, list[Group]] = {}
         for group in deck.groups:
             for member in group.members:
@@ -73,6 +74,12 @@ class _Checker:
         )
         self.found[finding.id] = finding
 
+    def fold(self, word: str) -> str:
+        return fold(word, self.normaliser)
+
+    def same(self, a: str, b: str, locale: str) -> bool:
+        return same_word(a, b, locale, self.normaliser)
+
     def concept(self, concept: Concept) -> None:
         owners = self.owners.get(concept.id, [])
         context = f"groups: {', '.join(g.id for g in owners)}" if owners else "in no group"
@@ -84,7 +91,7 @@ class _Checker:
                 self.add(None, concept.id, locale, "missing_locale", "locale", "", context=context,
                          message=f"no {locale} entry")  # fmt: skip
         english = concept.locales.get("en")
-        english_words = {normalize(w) for w in english.words} if english else set()
+        english_words = {self.fold(w) for w in english.words} if english else set()
         # A concept in several groups keeps one set of aliases, so the strictest group decides.
         distinct = any(g.alias_distinct for g in owners) if owners else True
         for locale, entry in concept.locales.items():
@@ -112,19 +119,19 @@ class _Checker:
     def entry(self, cid: str, locale: str, entry: Localized, english: set[str], *, context: str,
               distinct: bool) -> None:  # fmt: skip
         rules = self.deck.rules
-        shared = {normalize(w) for w in [*rules.shared_words.get(locale, []), *rules.names]}
-        seen = {normalize(entry.label)}
+        shared = {self.fold(w) for w in [*rules.shared_words.get(locale, []), *rules.names]}
+        seen = {self.fold(entry.label)}
         for i, word in enumerate(entry.words):
             key = "label" if i == 0 else "alias"
             self.text(None, cid, locale, key, word, context)
             if key != "alias":
                 continue
-            norm = normalize(word)
+            norm = self.fold(word)
             if locale != "en" and norm in english and norm not in shared:
                 self.add(None, cid, locale, "untranslated_alias", key, word, context=context,
                          message="same as the English label or alias")  # fmt: skip
             if distinct and norm in seen:
-                kind = "alias_equals_label" if norm == normalize(entry.label) else "duplicate_alias"
+                kind = "alias_equals_label" if norm == self.fold(entry.label) else "duplicate_alias"
                 self.add(None, cid, locale, kind, key, word, context=context,
                          message="alias repeats the label or an earlier alias")  # fmt: skip
             seen.add(norm)
@@ -161,7 +168,7 @@ class _Checker:
                     for b in members
                     if b is not a and locale in b.locales
                     for other in b.locales[locale].words
-                    if same_answer(word, other, locale) and not self.allowed(group, locale, (a, word), (b, other), used)
+                    if self.same(word, other, locale) and not self.allowed(group, locale, (a, word), (b, other), used)
                 ]
                 if clashes:
                     key = "label" if i == 0 else "alias"
@@ -169,12 +176,13 @@ class _Checker:
                              context=f"group {group.id}; also accepted by: {', '.join(clashes)}",
                              message="two entries in one group accept this answer")  # fmt: skip
 
-    @staticmethod
-    def allowed(group: Group, locale: str, a: tuple[Concept, str], b: tuple[Concept, str], used: set[int]) -> bool:
+    def allowed(
+        self, group: Group, locale: str, a: tuple[Concept, str], b: tuple[Concept, str], used: set[int]
+    ) -> bool:
         hits = [
             i for i, s in enumerate(group.shared_answers)
             if s.locale == locale and {a[0].id, b[0].id} <= set(s.concepts)
-            and same_answer(s.answer, a[1], locale) and same_answer(s.answer, b[1], locale)
+            and self.same(s.answer, a[1], locale) and self.same(s.answer, b[1], locale)
         ]  # fmt: skip
         used.update(hits)
         return bool(hits)
