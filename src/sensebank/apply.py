@@ -139,9 +139,11 @@ def _change(
     """Set the fields of `parts`, one row or a label and an aliases row of one entry, as one change.
 
     When that fails, the aliases new to the entry are tried one at a time and a refused one is left out, so one
-    word no longer costs the rest of its row; an aliases row alone whose every new alias is refused fails whole.
+    word no longer costs the rest of its row; an aliases row alone whose every new alias is refused fails whole,
+    and so does a pair whose aliases row keeps the old label that the alias checks refuse.
     Returns the problems (the deck is unchanged when there are any), the refused words with theirs, and the
-    entry's label and aliases before the change (None when nothing changed).
+    entry's label and aliases before the change (None when nothing changed). Problems with refused words mean the
+    pair must not be tried row by row either.
     """
     ref = parts[0].ref
     concept = deck.concept(ref.concept)
@@ -168,6 +170,9 @@ def _change(
             kept.add(word)
     if wants.keys() == {"aliases"} and new and len(refused) == len(new):  # its drops alone were not accepted
         return problems, {}, None
+    if len(wants) > 1 and old[0] in refused:  # without it the old label would leave the entry: whole or not at all
+        why = "; ".join(refused[old[0]])
+        return [f"keeps the old label {old[0]!r} as an alias, which is refused: {why}"], refused, None
     final = [w for w in aliases if w in kept]
     if problems := attempt(wants | {"aliases": final}, keep=True):  # passed above, so only a bug lands here
         return problems, {}, None
@@ -195,7 +200,7 @@ def _settle(
     assert concept is not None  # noqa: S101 - _check found it
     missing = ref.locale not in concept.locales
     problems, refused, old = _change(deck, parts, source)
-    if old is None and len(parts) > 1:
+    if old is None and len(parts) > 1 and not refused:
         return _settle_apart(deck, parts, source, review, created)
     if old is None:
         return [(p.index, Outcome(p.row.id, "rejected", "invalid", "; ".join(problems), p.text)) for p in parts]

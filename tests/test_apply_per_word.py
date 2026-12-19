@@ -114,3 +114,17 @@ def test_review_sheet_checks_a_swap_as_a_pair(deck_dir: Path) -> None:
     )
     rows = list(csv.DictReader(io.StringIO(review_sheet(load_deck(deck_dir), read_proposals(reply)))))
     assert [r["severity"] for r in rows] == ["info", "info", "error"]  # zint cannot take glorp's alias
+
+
+def test_a_swap_whose_old_label_is_refused_as_an_alias_is_rejected_whole(deck_dir: Path, capsys: Any) -> None:
+    # fr "wumble" equals the English label, which a label may but an alias may not; demoted, it would leave the entry.
+    rows = [
+        _row(deck_dir, "wumble", "label", proposed="wumblo", group="kitchen", locale="fr"),
+        _row(deck_dir, "wumble", "aliases", proposed="wumble; wumbelle", group="kitchen", locale="fr"),
+    ]
+    assert _run(deck_dir, rows)[0] == 1
+    out = _outcomes(capsys)
+    assert [(o["status"], o["reason"]) for o in out] == [("rejected", "invalid")] * 2
+    assert all("'wumble'" in o["detail"] for o in out)
+    entry = load_deck(deck_dir).concept("wumble").locales["fr"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    assert (entry.label, entry.aliases) == ("wumble", [])

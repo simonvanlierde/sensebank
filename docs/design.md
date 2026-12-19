@@ -206,6 +206,8 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   the label with an alias, or promote an alias and drop it from the aliases, in either row order. When the
   two cannot apply together, each is judged alone, but an aliases row that drops the word its label row
   moves to the label is rejected when that label row does not apply: a swap applies whole or not at all.
+  For the same reason a pair whose aliases row keeps the old label is rejected whole when that word is
+  refused as an alias, since applying the label row would drop it from the entry.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
   up first, or run the same sheet twice; to change one field twice, use two runs.
