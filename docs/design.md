@@ -196,12 +196,14 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   write words of its own, as the log would name no author for them. Such a sheet stops with exit 3 and
   nothing written, on a dry run too.
 - Each new alias of a row is judged on its own: a word that would create a group error is left out, listed
-  in the outcome's `refused` with the reason in `detail`, and the rest of the row applies (exit 1). A row
-  whose every new alias is refused is rejected whole, so its drops do not apply alone. The log marks a
+  in the outcome's `refused` with the reason in `detail`, and the rest of the row applies (exit 1). An aliases
+  row alone whose every new alias is refused is rejected whole, so its drops do not apply alone; paired with
+  a label row it still applies, so the swap goes through. The log marks a
   refused word the reviewer accepted `not applied: invalid`; a word the reviewer rejected gets no such note.
 - A label row and an aliases row of the same concept and locale apply as one change, so a reply can swap
   the label with an alias, or promote an alias and drop it from the aliases, in either row order. When the
-  two cannot apply together, each is judged alone.
+  two cannot apply together, each is judged alone, but an aliases row that drops the word its label row
+  moves to the label is rejected when that label row does not apply: a swap applies whole or not at all.
 - Rows apply in order, each judged against the text the earlier rows left. A second row on the same
   entry and field is therefore stale. To move an alias between two concepts, list the row that gives it
   up first, or run the same sheet twice; to change one field twice, use two runs.

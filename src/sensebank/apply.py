@@ -174,6 +174,18 @@ def _change(
     return [], refused, old
 
 
+def _strands(deck: Deck, part: _Pending, label: DecisionRow) -> Outcome | None:
+    """Reject an aliases row that drops the word its label row moves to the label when that label row did not apply."""
+    text = label.proposed if label.decision.strip().lower() == "accept" else label.edited
+    word = str(parse_value("label", text)) if text.strip() else ""
+    concept = deck.concept(part.ref.concept)
+    entry = concept.locales.get(part.ref.locale) if concept else None
+    if not word or entry is None or word not in entry.aliases or word in part.value:
+        return None
+    detail = f"drops {word!r}, which its label row moves to the label, and that row did not apply"
+    return Outcome(part.row.id, "rejected", "invalid", detail, part.text)
+
+
 def _settle(
     deck: Deck, parts: list[_Pending], source: Source, review: Source, created: set[tuple[str, str]]
 ) -> list[tuple[int, Outcome]]:
@@ -184,7 +196,7 @@ def _settle(
     missing = ref.locale not in concept.locales
     problems, refused, old = _change(deck, parts, source)
     if old is None and len(parts) > 1:
-        return [o for p in parts for o in _settle(deck, [p], source, review, created)]
+        return _settle_apart(deck, parts, source, review, created)
     if old is None:
         return [(p.index, Outcome(p.row.id, "rejected", "invalid", "; ".join(problems), p.text)) for p in parts]
     if missing:
@@ -211,6 +223,17 @@ def _settle(
         return Outcome(p.row.id, "applied", "", detail, field_text(entry, "aliases"), tuple(refused))
 
     return [(p.index, outcome(p)) for p in parts]
+
+
+def _settle_apart(
+    deck: Deck, parts: list[_Pending], source: Source, review: Source, created: set[tuple[str, str]]
+) -> list[tuple[int, Outcome]]:
+    """Apply a pair that cannot apply together row by row, the label first; a swap applies whole or not at all."""
+    label, aliases = sorted(parts, key=lambda p: p.ref.field != "label")
+    done = _settle(deck, [label], source, review, created)
+    if done[0][1].status == "rejected" and (stop := _strands(deck, aliases, label.row)):
+        return [*done, (aliases.index, stop)]
+    return done + _settle(deck, [aliases], source, review, created)
 
 
 def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
@@ -257,6 +280,37 @@ def source_ids(row: DecisionRow) -> dict[str, str] | None:
     return {w: i for w, i in zip(words, ids, strict=True) if i}
 
 
+def _partner(
+    deck: Deck,
+    found: _Pending,
+    order: list[tuple[int, DecisionRow]],
+    outcomes: dict[int, Outcome],
+    created: set[tuple[str, str]],
+) -> tuple[list[_Pending], DecisionRow | None]:
+    """`found` with its partner, and the entry's rejected label row when `found` is left alone.
+
+    The partner is the entry's first decided row not judged yet for the other field, so a label and an alias can swap
+    a word; a partner that cannot apply gets its outcome in `outcomes`.
+    """
+    failed_label = None
+    for j, other in order:
+        ref = parse_row_id(other.id)
+        if j == found.index or ref is None or other.decision.strip().lower() not in {"accept", "edit"}:
+            continue
+        if (ref.concept, ref.locale) != (found.ref.concept, found.ref.locale) or ref.field == found.ref.field:
+            continue
+        partner = outcomes.get(j) or _check(deck, j, other, created)
+        if isinstance(partner, Outcome):
+            if partner.status == "rejected" and ref.field == "label":
+                failed_label = other
+            if j in outcomes:  # judged before: look on for one not judged yet
+                continue
+            outcomes[j] = partner
+            return [found], failed_label
+        return [found, partner], None
+    return [found], failed_label
+
+
 def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review: Source | None = None) -> list[Outcome]:
     """Apply rows to `deck` (in memory); outcomes come in sheet order. Each row sees the text left by earlier rows.
 
@@ -278,19 +332,10 @@ def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review:
         if isinstance(found, Outcome):
             outcomes[i] = found
             continue
-        parts = [found]
-        # The entry's first decided row for the other field joins it, so a label and an alias can swap a word.
-        for j, other in order:
-            ref = parse_row_id(other.id)
-            if j in outcomes or j == i or ref is None or other.decision.strip().lower() not in {"accept", "edit"}:
-                continue
-            if (ref.concept, ref.locale) == (found.ref.concept, found.ref.locale) and ref.field != found.ref.field:
-                partner = _check(deck, j, other, created)
-                if isinstance(partner, Outcome):
-                    outcomes[j] = partner
-                else:
-                    parts.append(partner)
-                break
+        parts, failed_label = _partner(deck, found, order, outcomes, created)
+        if failed_label and (stop := _strands(deck, found, failed_label)):  # a swap applies whole or not at all
+            outcomes[i] = stop
+            continue
         outcomes.update(_settle(deck, parts, source, review, created))
     return [outcomes[i] for i in range(len(rows))]
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from sensebank import decisions
 from sensebank.store import load_deck
 from tests.test_apply import _outcomes, _row, _run
@@ -91,3 +93,13 @@ def test_a_pair_applies_its_swap_when_every_new_alias_is_refused(deck_dir: Path,
     assert _run(deck_dir, rows)[0] == 1
     assert [(o["status"], o["refused"]) for o in _outcomes(capsys)] == [("applied", []), ("applied", ["zinta"])]
     assert _entry(deck_dir, "glorp") == ("blobo", [])
+
+
+@pytest.mark.parametrize("first", ["label", "aliases"])
+def test_a_swap_whose_label_row_fails_keeps_the_promoted_word(deck_dir: Path, capsys: Any, first: str) -> None:
+    # The aliases row drops "blobo" because the label row moves it to the label; that row is stale, so it stays put.
+    label = _row(deck_dir, "glorp", "label", proposed="blobo") | {"fingerprint": "stale"}
+    aliases = _row(deck_dir, "glorp", "aliases", proposed="glorpa; glibber")
+    assert _run(deck_dir, [label, aliases] if first == "label" else [aliases, label])[0] == 1
+    assert {o["status"] for o in _outcomes(capsys)} == {"rejected"}
+    assert _entry(deck_dir, "glorp") == ("glorpa", ["blobo"])
