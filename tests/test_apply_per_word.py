@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from sensebank import decisions
+from sensebank.review import read_proposals, review_sheet
 from sensebank.store import load_deck
 from tests.test_apply import _outcomes, _row, _run
 
@@ -103,3 +106,11 @@ def test_a_swap_whose_label_row_fails_keeps_the_promoted_word(deck_dir: Path, ca
     assert _run(deck_dir, [label, aliases] if first == "label" else [aliases, label])[0] == 1
     assert {o["status"] for o in _outcomes(capsys)} == {"rejected"}
     assert _entry(deck_dir, "glorp") == ("glorpa", ["blobo"])
+
+
+def test_review_sheet_checks_a_swap_as_a_pair(deck_dir: Path) -> None:
+    reply = (
+        "id,field,proposed,note\nzoo:glorp:es,label,blobo,\nzoo:glorp:es,aliases,glorpa,\nzoo:zint:es,aliases,blobo,\n"
+    )
+    rows = list(csv.DictReader(io.StringIO(review_sheet(load_deck(deck_dir), read_proposals(reply)))))
+    assert [r["severity"] for r in rows] == ["info", "info", "error"]  # zint cannot take glorp's alias

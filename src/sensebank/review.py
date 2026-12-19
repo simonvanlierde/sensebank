@@ -275,6 +275,9 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
     columns = [*CSV_COLUMNS, "source_id"] if any(p.get("source_id") for p in proposals) else CSV_COLUMNS
     new_labels = {p["id"]: str(parse_value("label", p["proposed"])) for p in proposals if p["field"] == "label"}
     members = {g.id: set(g.members) for g in deck.groups}
+    first: dict[tuple[str, str], str] = {}  # the reply's first proposal per entry and field, as `apply` pairs them
+    for p in proposals:
+        first.setdefault((p["id"], p["field"]), p["proposed"])
     out = io.StringIO()
     writer = csv.DictWriter(out, columns, quoting=csv.QUOTE_ALL, lineterminator="\n", extrasaction="ignore")
     writer.writeheader()
@@ -299,6 +302,8 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
             english = concept.locales.get("en")
             # A new entry's aliases are checked against the label proposed for it in the same reply.
             label = new_labels.get(p["id"]) if entry is None and field == "aliases" else None
+            other = "aliases" if field == "label" else "label"
+            partner = first.get((p["id"], other)) if entry is not None else None
             if not p["proposed"]:
                 problems = ["proposed is empty"]
             elif label and not try_change(deck, concept_id, locale, "label", label, keep=True):
@@ -306,7 +311,13 @@ def review_sheet(deck: Deck, proposals: list[dict[str, str]]) -> str:
                 del concept.locales[locale]
             else:
                 problems = try_change(deck, concept_id, locale, field, parse_value(field, p["proposed"]), keep=False)
-            message = "; ".join(problems) or "passes the group checks"
+            value = parse_value(field, p["proposed"])
+            also = {other: parse_value(other, partner)} if partner else None
+            # A label and an alias that swap a word pass together, as `apply` applies them.
+            if problems and also and not try_change(deck, concept_id, locale, field, value, keep=False, also=also):
+                problems, message = [], f"passes the group checks with its {other} row"
+            else:
+                message = "; ".join(problems) or "passes the group checks"
             found = {
                 "id": row_id(group, concept_id, locale, field), "kind": kind,
                 "severity": "error" if problems else "info",

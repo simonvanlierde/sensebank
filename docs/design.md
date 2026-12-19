@@ -147,7 +147,9 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   as error rows, so nothing vanishes. A row for a locale the concept lacks has `(missing)` as its target
   and a message starting `new entry`; its checks run with the entry created, an aliases row together with
   the label row for the same entry. A new entry needs a label row: an aliases row alone fails as
-  `empty_label`. `decision` is left empty: model agreement is not native
+  `empty_label`. A row that fails alone but passes together with the reply's row for the other field of
+  the same entry (a label and an alias that swap a word) is `info`, with the message
+  `passes the group checks with its <field> row`, as `apply` applies the two together. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
 - **`decide DECK CANDIDATES REPLY [-o FILE] [--format text|json]`** writes a decided sheet for a request
   made with `--candidates`, where the reviewer chose among outside candidates. Every candidate becomes a
