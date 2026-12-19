@@ -95,17 +95,19 @@ sensebank apply deck/ decisions.csv --reviewer orcid:<your ORCID iD> --proposer 
 sensebank export-aliases deck/ deck/decisions/<date>-<reviewer>.jsonl ../r9lab-vocabulary/vocabulary/aliases/ --batch nl-1
 ```
 
-1. `import-skos` makes one entry per concept and language and adds `nl` to review into. It sets the deck's
-   `rules.normaliser` to `vocabulary`, so the checks compare words the way r9lab-vocabulary's label checks do:
-   `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word.
-2. `candidates-nl.csv` has the reply columns plus the entry each word came from: `id,field,proposed,source_id,note`.
-   `request` exits 2 when a candidate names no `nl` entry of the deck.
+1. `import-skos` makes one entry per concept and language, and `--locale nl` adds Dutch as the language to review.
+   It sets the deck's `rules.normaliser` to `vocabulary`, so the checks compare words the way r9lab-vocabulary's
+   label checks do: `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word. It also adds the
+   `wikidata` source that `--proposer wikidata` names.
+2. `candidates-nl.csv` has the reply columns plus `source_id`, the outside id each word came from, such as a
+   Wikidata item: `id,field,proposed,source_id,note`. `sensebank request deck/ nl` lists the entry ids, such as
+   `components:components-c0001:nl`. `request` exits 2 when a candidate names no `nl` entry of the deck.
 3. `decide` turns what the reply kept into decisions, so nobody fills the sheet in by hand. A word in the reply
-   that was no candidate is named on stderr and left out. When a person decides each row instead, use
+   that was not a candidate is named on stderr and left out. When a person decides each row instead, use
    `review-sheet deck/ reply-nl.md -o decisions.csv` and fill in the `decision` column.
 4. `apply` judges each word on its own. It leaves out a word that breaks a group check, applies the rest of its row
-   and exits 1. Each run that writes the deck also writes a decision log to `deck/decisions/`.
-5. `export-aliases` writes the accepted words into the alias layer their licence allows, with a decision log per
+   and exits 1. Each run that writes the deck also writes a decision log to `deck/decisions/` and prints its path.
+5. `export-aliases` writes the accepted words into the alias layer their license allows, with a decision log per
    layer. It exits 2 when that batch's log already exists: a log is written once.
 
 The [design](docs/design.md#skos-in-alias-side-files-out) has the formats and every rule.
