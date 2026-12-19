@@ -58,6 +58,8 @@ uv run sensebank request deck/ nl --group animals -o nl.md        # prompt file,
 # a person or a local model answers it; the reply holds a csv block: id,field,proposed,note
 uv run sensebank review-sheet deck/ reply.md -o decisions.csv     # shared decision columns, decision empty
 # a person fills decision (accept, reject, edit) and edited
+# or, for a request made with --candidates, the reply's choice among the candidates is the decision:
+uv run sensebank decide deck/ candidates-nl.csv reply.md -o decisions.csv
 uv run sensebank apply deck/ decisions.csv --dry-run              # every row accounted; exit 1 if any rejected
 uv run sensebank apply deck/ decisions.csv --reviewer orcid:0000-0002-1825-0097 --proposer kaikki  # writes the deck and decisions/*.jsonl
 uv run sensebank log-stats deck/                                  # verdicts per rater, agreement between raters

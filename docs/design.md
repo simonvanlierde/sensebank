@@ -149,6 +149,15 @@ request  ->  (reviewer reply)  ->  review-sheet  ->  (person decides)  ->  apply
   the label row for the same entry. A new entry needs a label row: an aliases row alone fails as
   `empty_label`. `decision` is left empty: model agreement is not native
   correctness, so a person fills it in with `accept`, `reject` or `edit` (the new text in `edited`).
+- **`decide DECK CANDIDATES REPLY [-o FILE] [--format text|json]`** writes a decided sheet for a request
+  made with `--candidates`, where the reviewer chose among outside candidates. Every candidate becomes a
+  `review-sheet` row (same columns and checks) with a decision: the candidate label is accepted when the reply
+  keeps it as the label and rejected otherwise; the alias candidates are accepted, rejected, or edited down to
+  the ones the reply keeps, and the entry's own aliases stay. A reply that picks an alias candidate as the
+  label gets an accepted label row for it, and the candidate label it passed over is judged as an alias. A
+  reply word that is no candidate is not proposed and is named on stderr, so the reviewer can only choose,
+  never add. `--format json` needs `-o` and prints `{path, counts}` (entries, entries without a reply, labels
+  switched, rows, words that were no candidate).
 - **`info DECK [--format text|json]`** lists the deck's locales, concept count and groups (id, kind, member count).
 - **`apply DECK DECISIONS [--dry-run] [--format text|json] [--reviewer ID] [--proposer SOURCE] [--proposer-model ID] [--justification TERM] [--prompt FILE] [--date D]`** judges rows
   in order (`DECISIONS` may be `-` for stdin) and writes `concepts.yaml` and `deck.yaml` once, only when a row applied. Every row gets an

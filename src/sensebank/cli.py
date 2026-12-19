@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 EXIT_FINDINGS, EXIT_USAGE, EXIT_FAILED = 1, 2, 3
 COMMANDS = (
-    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "apply",
-    "log-stats",
+    "import-6ss", "export-6ss", "import-skos", "export-aliases", "info", "check", "request", "review-sheet", "decide",
+    "apply", "log-stats",
 )  # fmt: skip
 FORMATS = ("text", "json", "csv")
 
@@ -51,6 +51,14 @@ class _Parser(argparse.ArgumentParser):
         command = next((a for a in argv if not a.startswith("-")), "")
         sys.stdout.write(fmt.envelope(command if command in COMMANDS else "", errors=[message]))
         sys.exit(EXIT_USAGE)
+
+
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+def _terminal_safe(text: str) -> str:
+    """Reply text echoed to a terminal, with control, line-separator and bidi characters escaped."""
+    return _UNSAFE.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), text)
 
 
 def _commit_of(path: Path) -> str:
@@ -136,6 +144,15 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     sheet.add_argument("proposals", help="the reply to `request`: CSV, or text with a fenced csv block; - reads stdin")
     sheet.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
     sheet.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
+    dec = sub.add_parser("decide", help="turn a reply on outside candidates into a decided review sheet",
+                         epilog="every candidate becomes a row, decided by what the reply kept; reply words that are "
+                         "no candidate are not proposed and are listed on stderr. "
+                         "example: sensebank decide deck/ candidates-nl.csv reply-nl.md -o decided-nl.csv")  # fmt: skip
+    dec.add_argument("deck", type=Path)
+    dec.add_argument("candidates", help="the --candidates file given to `request`")
+    dec.add_argument("reply", help="the reviewer's reply to that request; - reads stdin")
+    dec.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
+    dec.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
     app = sub.add_parser("apply", help="apply a decision CSV; exit 1 when rows or words were refused",
                          epilog="example: sensebank apply deck/ decisions.csv --dry-run --format json")  # fmt: skip
     app.add_argument("deck", type=Path)
@@ -241,8 +258,8 @@ def _log_stats(deck: Path, fmt_: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915, C901 # one branch per command
-    if args.command in ("request", "review-sheet") and args.format == "json" and args.output is None:
+def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912, PLR0915, C901 # one branch per command
+    if args.command in ("request", "review-sheet", "decide") and args.format == "json" and args.output is None:
         msg = "--format json needs -o: stdout holds the JSON, not the file"
         raise UsageError(msg, "add -o FILE")
     if args.command == "import-6ss":
@@ -300,6 +317,15 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915, C901 # one
     if args.command == "review-sheet":
         proposals = read_proposals(_read_input(args.proposals))
         _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
+        return 0
+    if args.command == "decide":
+        from sensebank.decide import decide  # noqa: PLC0415
+
+        candidates = read_proposals(_read_input(args.candidates))
+        sheet, counts, strays = decide(load_deck(args.deck), candidates, read_proposals(_read_input(args.reply)))
+        for stray in strays:
+            print(f"warning: {_terminal_safe(stray)} is no candidate; not proposed", file=sys.stderr)
+        _emit(args, sheet, counts)
         return 0
     if args.command == "apply":
         return _apply(args)
