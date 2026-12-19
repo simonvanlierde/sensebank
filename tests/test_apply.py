@@ -18,6 +18,14 @@ from sensebank.store import load_deck
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sensebank.model import Concept, Deck
+
+
+def _concept(deck: Deck, concept_id: str) -> Concept:
+    concept = deck.concept(concept_id)
+    assert concept is not None, concept_id
+    return concept
+
 
 def _tree(directory: Path) -> dict[str, str]:
     return {
@@ -29,7 +37,7 @@ def _tree(directory: Path) -> dict[str, str]:
 
 def _row(deck_dir: Path, concept: str, field: str, decision: str = "accept", proposed: str = "", edited: str = "",
          group: str = "zoo", locale: str = "es") -> dict[str, str]:  # fmt: skip
-    entry = load_deck(deck_dir).concept(concept).locales[locale]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    entry = _concept(load_deck(deck_dir), concept).locales[locale]
     return dict.fromkeys(CSV_COLUMNS, "") | {
         "id": row_id(group, concept, locale, field),
         "fingerprint": fingerprint(concept, locale, entry, field),
@@ -85,7 +93,7 @@ def test_accept_applies_records_provenance_and_is_byte_stable(deck_dir: Path, ca
 
 def test_label_change_moves_the_override(deck_dir: Path) -> None:
     assert _run(deck_dir, [_row(deck_dir, "glorp", "label", proposed="glorpo")])[0] == 0
-    entry = load_deck(deck_dir).concept("glorp").locales["es"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    entry = _concept(load_deck(deck_dir), "glorp").locales["es"]
     assert entry.label == "glorpo"
     assert list(entry.overrides) == ["glorpo"]
 
@@ -170,8 +178,8 @@ def test_edit_uses_the_edited_text_and_accept_uses_proposed(deck_dir: Path, caps
     assert _run(deck_dir, rows)[0] == 0
     capsys.readouterr()
     deck = load_deck(deck_dir)
-    assert deck.concept("glorp").locales["es"].aliases == ["glibber"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
-    assert deck.concept("zint").locales["es"].label == "zintaa"  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    assert _concept(deck, "glorp").locales["es"].aliases == ["glibber"]
+    assert _concept(deck, "zint").locales["es"].label == "zintaa"
 
 
 def test_decision_values(deck_dir: Path, capsys: Any) -> None:

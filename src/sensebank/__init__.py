@@ -1,1 +1,1 @@
-"""Multilingual word lists with concept context and group rules."""
+"""Reviewed everyday aliases for formal vocabularies."""

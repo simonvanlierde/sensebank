@@ -1,0 +1,13 @@
+id: small-electronics
+kind: category
+names:
+  en: Small electronics
+  nl: Kleine elektronica
+  fr: Petit électroménager
+rules:
+  unique_answers: true
+  alias_distinct: true
+members:
+  - mobile-phone
+  - laptop
+  - kettle

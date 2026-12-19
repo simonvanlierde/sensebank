@@ -1,0 +1,64 @@
+- id: mobile-phone
+  gloss: a handheld telephone that connects over a cellular network
+  locales:
+    en:
+      label: mobile phone
+      aliases:
+        - cell phone
+        - smartphone
+      source: example
+      review: unreviewed
+    nl:
+      label: mobiele telefoon
+      aliases:
+        - gsm
+        - mobieltje
+      source: example
+      review: unreviewed
+    fr:
+      label: téléphone mobile
+      aliases:
+        - portable
+      source: example
+      review: unreviewed
+- id: laptop
+  gloss: a portable personal computer with a built-in screen and keyboard
+  locales:
+    en:
+      label: laptop
+      aliases:
+        - notebook
+      source: example
+      review: unreviewed
+    nl:
+      label: laptop
+      aliases:
+        - schootcomputer
+      source: example
+      review: unreviewed
+    fr:
+      label: ordinateur portable
+      aliases:
+        - portable
+      source: example
+      review: unreviewed
+- id: kettle
+  gloss: an electric appliance that boils water
+  locales:
+    en:
+      label: kettle
+      aliases:
+        - electric kettle
+      source: example
+      review: unreviewed
+    nl:
+      label: waterkoker
+      aliases: []
+      source: example
+      review: unreviewed
+    fr:
+      label: bouilloire
+      aliases:
+        - bouilloire électrique
+      source: example
+      review: unreviewed
