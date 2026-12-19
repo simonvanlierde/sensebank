@@ -76,7 +76,8 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     p = _Parser(
         prog="sensebank",
         description="Multilingual word lists with concept context and group rules.",
-        epilog="exit codes: 0 clean, 1 check found errors or apply rejected rows, 2 usage error, 3 could not run",
+        epilog="exit codes: 0 clean, 1 check found errors or apply refused rows or words, 2 usage error, "
+        "3 could not run",
     )
     p.add_argument("--version", action="version", version=f"sensebank {_version('sensebank')}")
     sub = p.add_subparsers(dest="command", required=True, parser_class=_Parser)
@@ -135,7 +136,7 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
     sheet.add_argument("proposals", help="the reply to `request`: CSV, or text with a fenced csv block; - reads stdin")
     sheet.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
     sheet.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
-    app = sub.add_parser("apply", help="apply a decision CSV; exit 1 when rows were rejected",
+    app = sub.add_parser("apply", help="apply a decision CSV; exit 1 when rows or words were refused",
                          epilog="example: sensebank apply deck/ decisions.csv --dry-run --format json")  # fmt: skip
     app.add_argument("deck", type=Path)
     app.add_argument("decisions", help="the decision CSV; - reads stdin")
@@ -221,7 +222,7 @@ def _apply(args: argparse.Namespace) -> int:
     )  # fmt: skip
     render = applying.to_json if args.format == "json" else applying.to_text
     sys.stdout.write(render(outcomes, dry_run=args.dry_run, written=written, log=log))
-    return EXIT_FINDINGS if any(o.status == "rejected" for o in outcomes) else 0
+    return EXIT_FINDINGS if any(o.status == "rejected" or o.refused for o in outcomes) else 0
 
 
 def _log_stats(deck: Path, fmt_: str) -> str:

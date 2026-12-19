@@ -155,15 +155,18 @@ def try_change(
     *,
     keep: bool,
     source: Source = PENDING,
+    also: dict[str, str | list[str]] | None = None,
 ) -> list[str]:
     """Set one field and return why it is not allowed. The change stays only when allowed and `keep`.
 
+    `also` sets more fields of the same entry in the same change, so a label and an alias can swap a word.
     A locale the concept lacks gets a new entry from `source`, reviewed, which is removed again unless kept.
     """
     concept = deck.concept(concept_id)
     if concept is None or locale not in deck.locales:
         return [f"no entry {concept_id}/{locale}"]
-    if problems := word_problems(value):
+    changes = {field: value, **(also or {})}
+    if problems := [p for v in changes.values() for p in word_problems(v)]:
         return problems
     view = replace(scope(deck, concept_id), sources={source.id: source} | deck.sources)
     before = error_keys(view)
@@ -172,7 +175,8 @@ def try_change(
         concept.locales[locale] = Localized("", source=source.id, review="accepted")
     entry = concept.locales[locale]
     old = (entry.label, list(entry.aliases))
-    set_field(entry, field, value)
+    for name, v in changes.items():
+        set_field(entry, name, v)
     try:
         validate_deck(view)
     except DeckError as err:

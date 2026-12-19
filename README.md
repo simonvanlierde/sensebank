@@ -64,7 +64,9 @@ uv run sensebank log-stats deck/                                  # verdicts per
 ```
 
 `apply` rejects stale rows (the field changed since the sheet), unknown ids and any change that
-creates a group error, and skips declined, undecided and already applied rows. Rows apply in order, so a second row on the same entry and field is stale: list a row that gives an
+creates a group error, and skips declined, undecided and already applied rows. It judges each new alias
+on its own: a word that breaks a group check is left out (`refused`, exit 1) and the rest of its row applies.
+A label row and an aliases row of one entry apply as one change, so a word can move between them. Rows apply in order, so a second row on the same entry and field is stale: list a row that gives an
 alias up before the one that receives it, or run the sheet twice. See the
 [design](docs/design.md#review-loop) for the formats.
 

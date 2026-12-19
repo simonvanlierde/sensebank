@@ -70,7 +70,7 @@
           "summary": { "$ref": "#/$defs/counts" },
           "outcomes": {
             "type": "array",
-            "items": { "type": "object", "required": ["id", "status"], "properties": { "status": { "enum": ["applied", "rejected", "skipped"] } } }
+            "items": { "type": "object", "required": ["id", "status", "refused"], "properties": { "status": { "enum": ["applied", "rejected", "skipped"] }, "refused": { "type": "array", "items": { "type": "string" } } } }
           }
         }
       }

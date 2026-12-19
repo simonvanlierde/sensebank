@@ -29,7 +29,8 @@ from sensebank.store import CONCEPTS_FILE, DECK_FILE, GROUPS_DIR, load_deck, sav
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sensebank.model import Deck, Localized
+    from sensebank.model import Deck
+    from sensebank.review import Ref
 
 Status = Literal["applied", "rejected", "skipped"]
 REQUIRED = ("id", "fingerprint", "decision")
@@ -57,6 +58,7 @@ class Outcome:
     reason: str  # declined, undecided, already applied, invalid decision, unknown, stale or invalid
     detail: str = ""
     text: str = ""
+    refused: tuple[str, ...] = ()  # words of an applied row left out of the field; `detail` says why
 
 
 def read_decisions(text: str) -> list[DecisionRow]:
@@ -78,19 +80,30 @@ def read_decisions(text: str) -> list[DecisionRow]:
     ]
 
 
-def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of checks readable
-    deck: Deck, row: DecisionRow, source: Source, created: set[tuple[str, str]]
-) -> tuple[Outcome, tuple[Localized, str, list[str]] | None]:
-    """Judge one row; on success the deck is changed and the change returned for provenance."""
+@dataclass(frozen=True)
+class _Pending:
+    """A row that passed every check but the group checks: what it would set."""
 
-    def rejected(reason: str, detail: str, text: str = "") -> tuple[Outcome, None]:
-        return Outcome(row.id, "rejected", reason, detail, text), None
+    index: int
+    row: DecisionRow
+    ref: Ref
+    value: str | list[str]
+    text: str
+
+
+def _check(  # noqa: C901, PLR0911 - one return per outcome keeps the order of checks readable
+    deck: Deck, index: int, row: DecisionRow, created: set[tuple[str, str]]
+) -> Outcome | _Pending:
+    """Judge one row without changing the deck: its outcome when it cannot apply, else what it would set."""
+
+    def rejected(reason: str, detail: str, text: str = "") -> Outcome:
+        return Outcome(row.id, "rejected", reason, detail, text)
 
     decision = row.decision.strip().lower()
     if decision == "reject":
-        return Outcome(row.id, "skipped", "declined"), None
+        return Outcome(row.id, "skipped", "declined")
     if not decision:
-        return Outcome(row.id, "skipped", "undecided"), None
+        return Outcome(row.id, "skipped", "undecided")
     if decision not in {"accept", "edit"}:
         return rejected("invalid decision", f"decision {row.decision!r} is not accept, edit, reject or empty")
     text = row.proposed if decision == "accept" else row.edited
@@ -113,17 +126,87 @@ def _decide(  # noqa: C901, PLR0911 - one return per outcome keeps the order of 
     if ref.field == "label" and not value:
         return rejected("invalid", "label is empty", text)
     if entry and value == (entry.label if ref.field == "label" else entry.aliases):
-        return Outcome(row.id, "skipped", "already applied", text=text), None
+        return Outcome(row.id, "skipped", "already applied", text=text)
     seen = None if (concept.id, ref.locale) in created else entry  # as the review saw it
     if fingerprint(concept.id, ref.locale, seen, ref.field) != row.fingerprint:
         return rejected("stale", "the entry changed after the review", text)
+    return _Pending(index, row, ref, value, text)
+
+
+def _change(
+    deck: Deck, parts: list[_Pending], source: Source
+) -> tuple[list[str], dict[str, list[str]], tuple[str, list[str]] | None]:
+    """Set the fields of `parts`, one row or a label and an aliases row of one entry, as one change.
+
+    When that fails, the aliases new to the entry are tried one at a time and a refused one is left out, so one
+    word no longer costs the rest of its row; a row whose every new alias is refused fails whole. Returns the
+    problems (the deck is unchanged when there are any), the refused words with theirs, and the entry's label and
+    aliases before the change (None when nothing changed).
+    """
+    ref = parts[0].ref
+    concept = deck.concept(ref.concept)
+    assert concept is not None  # noqa: S101 - _check found it
+    entry = concept.locales.get(ref.locale)
     old = (entry.label, list(entry.aliases)) if entry else ("", [])
-    if problems := try_change(deck, concept.id, ref.locale, ref.field, value, keep=True, source=source):
-        return rejected("invalid", "; ".join(problems), text)
-    if entry is None:
+    wants = {p.ref.field: p.value for p in parts}
+
+    def attempt(fields: dict[str, str | list[str]], *, keep: bool) -> list[str]:
+        (field, value), *rest = fields.items()
+        return try_change(deck, concept.id, ref.locale, field, value, keep=keep, source=source, also=dict(rest))
+
+    if not (problems := attempt(wants, keep=True)):
+        return [], {}, old
+    aliases = wants.get("aliases")
+    if not isinstance(aliases, list) or attempt(wants | {"aliases": [w for w in aliases if w in old[1]]}, keep=False):
+        return problems, {}, None
+    kept, refused = set(old[1]), {}
+    new = [w for w in aliases if w not in old[1]]
+    for word in new:
+        if why := attempt(wants | {"aliases": [w for w in aliases if w in kept or w == word]}, keep=False):
+            refused[word] = why
+        else:
+            kept.add(word)
+    if new and len(refused) == len(new):  # the row's drops alone are not what the reviewer accepted
+        return problems, {}, None
+    final = [w for w in aliases if w in kept]
+    if problems := attempt(wants | {"aliases": final}, keep=True):  # passed above, so only a bug lands here
+        return problems, {}, None
+    return [], refused, old
+
+
+def _settle(
+    deck: Deck, parts: list[_Pending], source: Source, review: Source, created: set[tuple[str, str]]
+) -> list[tuple[int, Outcome]]:
+    """Apply `parts` together; a pair that cannot apply together is tried row by row."""
+    ref = parts[0].ref
+    concept = deck.concept(ref.concept)
+    assert concept is not None  # noqa: S101 - _check found it
+    missing = ref.locale not in concept.locales
+    problems, refused, old = _change(deck, parts, source)
+    if old is None and len(parts) > 1:
+        return [o for p in parts for o in _settle(deck, [p], source, review, created)]
+    if old is None:
+        return [(p.index, Outcome(p.row.id, "rejected", "invalid", "; ".join(problems), p.text)) for p in parts]
+    if missing:
         created.add((concept.id, ref.locale))
     entry = concept.locales[ref.locale]
-    return Outcome(row.id, "applied", "", text=field_text(entry, ref.field)), (entry, *old)
+    proposed = {w for p in parts for w in _words(p.ref.field, p.row.proposed)}
+    old_label, old_aliases = old
+    for word in {old_label, *old_aliases} - set(entry.words):  # a word that left takes its override along
+        entry.overrides.pop(word, None)
+    for word in set(entry.words) - {old_label, *old_aliases}:
+        origin = source if word in proposed else review
+        deck.sources.setdefault(origin.id, origin)
+        if origin.id == entry.source and entry.review == "accepted":
+            entry.overrides.pop(word, None)
+        else:
+            entry.overrides[word] = Override(source=origin.id, review="accepted")
+    detail = "; ".join(why for words in refused.values() for why in words)
+    return [
+        (p.index, Outcome(p.row.id, "applied", "", detail if p.ref.field == "aliases" else "",
+                          field_text(entry, p.ref.field), tuple(refused) if p.ref.field == "aliases" else ()))
+        for p in parts
+    ]  # fmt: skip
 
 
 def _creates_aliases(deck: Deck, row: DecisionRow) -> bool:
@@ -173,6 +256,9 @@ def source_ids(row: DecisionRow) -> dict[str, str] | None:
 def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review: Source | None = None) -> list[Outcome]:
     """Apply rows to `deck` (in memory); outcomes come in sheet order. Each row sees the text left by earlier rows.
 
+    A word that breaks a group check is left out and the rest of its row applies (`Outcome.refused`). A label row
+    and an aliases row of one entry apply as one change, so a word can move between the label and the aliases.
+
     An aliases row for an entry that does not exist yet waits until the end, so its label row creates the entry
     first, whatever order the sheet has. A new word keeps `source`, where the candidates came from, unless the
     reviewer wrote it (`edit` text that was not proposed): then `review` is its source.
@@ -180,22 +266,28 @@ def apply_decisions(deck: Deck, rows: list[DecisionRow], source: Source, review:
     review = review or source
     outcomes: dict[int, Outcome] = {}
     created: set[tuple[str, str]] = set()
-    for i, row in sorted(enumerate(rows), key=lambda ir: _creates_aliases(deck, ir[1])):
-        outcome, change = _decide(deck, row, source, created)
-        outcomes[i] = outcome
-        if change is None:
+    order = sorted(enumerate(rows), key=lambda ir: _creates_aliases(deck, ir[1]))
+    for i, row in order:
+        if i in outcomes:  # judged as the partner of an earlier row
             continue
-        entry, old_label, old_aliases = change
-        proposed = set(_words(ref.field, row.proposed)) if (ref := parse_row_id(row.id)) else set()
-        for word in {old_label, *old_aliases} - set(entry.words):  # a word that left takes its override along
-            entry.overrides.pop(word, None)
-        for word in set(entry.words) - {old_label, *old_aliases}:
-            origin = source if word in proposed else review
-            deck.sources.setdefault(origin.id, origin)
-            if origin.id == entry.source and entry.review == "accepted":
-                entry.overrides.pop(word, None)
-            else:
-                entry.overrides[word] = Override(source=origin.id, review="accepted")
+        found = _check(deck, i, row, created)
+        if isinstance(found, Outcome):
+            outcomes[i] = found
+            continue
+        parts = [found]
+        # The entry's first decided row for the other field joins it, so a label and an alias can swap a word.
+        for j, other in order:
+            ref = parse_row_id(other.id)
+            if j in outcomes or j == i or ref is None or other.decision.strip().lower() not in {"accept", "edit"}:
+                continue
+            if (ref.concept, ref.locale) == (found.ref.concept, found.ref.locale) and ref.field != found.ref.field:
+                partner = _check(deck, j, other, created)
+                if isinstance(partner, Outcome):
+                    outcomes[j] = partner
+                else:
+                    parts.append(partner)
+                break
+        outcomes.update(_settle(deck, parts, source, review, created))
     return [outcomes[i] for i in range(len(rows))]
 
 
@@ -222,6 +314,7 @@ def log_lines(
         concept = deck.concept(ref.concept)
         edited = _words(ref.field, row.edited) if row.edited.strip() else []
         unapplied = outcome.status == "rejected" and outcome.reason != "invalid decision"
+        # Only a word the reviewer accepted can fail to apply; a word they turned down was never going in.
         ids = source_ids(row) or {}
         judged = [(w, v, a, False) for w, v, a in decisions.verdicts(row.decision, candidates(row), edited)]
         judged += [(w, v, False, True) for w, v in decisions.drop_verdicts(row.decision, dropped(row), edited)]
@@ -245,7 +338,8 @@ def log_lines(
             line |= {"reviewer_id": reviewer, "reviewer_agreement": verdict, "review_date": date}
             if prompt:
                 line["prompt_sha256"] = prompt
-            notes = [decisions.DROP] * drop + [f"not applied: {outcome.reason}"] * unapplied
+            missed = verdict == 1 and (unapplied or word in outcome.refused)
+            notes = [decisions.DROP] * drop + [f"not applied: {outcome.reason or 'invalid'}"] * missed
             if notes:
                 line["comment"] = "; ".join(notes)
             lines.append(line)
@@ -364,7 +458,11 @@ def to_text(outcomes: list[Outcome], *, dry_run: bool, written: bool, log: Path 
     lines = []
     for o in outcomes:
         label = verb if o.status == "applied" else f"{o.status}: {o.reason}"
-        shown = f" -> {o.text}" if o.status == "applied" else (f"  ({o.detail})" if o.detail else "")
+        shown = f" -> {o.text}" if o.status == "applied" else ""
+        if o.refused:
+            shown += f"  (refused {', '.join(o.refused)})"
+        if o.detail:
+            shown += f"  ({o.detail})"
         lines.append(f"{label}  {o.id}{shown}")
     counts = Counter(o.status for o in outcomes)
     tail = ("written" if written else "nothing written") + (f"; log {log.as_posix()}" if log else "")
