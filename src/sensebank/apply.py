@@ -139,9 +139,9 @@ def _change(
     """Set the fields of `parts`, one row or a label and an aliases row of one entry, as one change.
 
     When that fails, the aliases new to the entry are tried one at a time and a refused one is left out, so one
-    word no longer costs the rest of its row; a row whose every new alias is refused fails whole. Returns the
-    problems (the deck is unchanged when there are any), the refused words with theirs, and the entry's label and
-    aliases before the change (None when nothing changed).
+    word no longer costs the rest of its row; an aliases row alone whose every new alias is refused fails whole.
+    Returns the problems (the deck is unchanged when there are any), the refused words with theirs, and the
+    entry's label and aliases before the change (None when nothing changed).
     """
     ref = parts[0].ref
     concept = deck.concept(ref.concept)
@@ -166,7 +166,7 @@ def _change(
             refused[word] = why
         else:
             kept.add(word)
-    if new and len(refused) == len(new):  # the row's drops alone are not what the reviewer accepted
+    if wants.keys() == {"aliases"} and new and len(refused) == len(new):  # its drops alone were not accepted
         return problems, {}, None
     final = [w for w in aliases if w in kept]
     if problems := attempt(wants | {"aliases": final}, keep=True):  # passed above, so only a bug lands here

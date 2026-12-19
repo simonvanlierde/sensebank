@@ -80,3 +80,14 @@ def test_a_pair_keeps_its_good_words_when_one_alias_is_refused(deck_dir: Path, c
 def test_json_outcomes_name_refused_words(deck_dir: Path, capsys: Any) -> None:
     _run(deck_dir, [_row(deck_dir, "glorp", "aliases", proposed="glibber")], "--dry-run")
     assert json.loads(capsys.readouterr().out)["outcomes"][0]["refused"] == []
+
+
+def test_a_pair_applies_its_swap_when_every_new_alias_is_refused(deck_dir: Path, capsys: Any) -> None:
+    # The swap moves "blobo" to the label and drops it from the aliases; the one new alias, "zinta", is refused.
+    rows = [
+        _row(deck_dir, "glorp", "label", proposed="blobo"),
+        _row(deck_dir, "glorp", "aliases", proposed="zinta"),
+    ]
+    assert _run(deck_dir, rows)[0] == 1
+    assert [(o["status"], o["refused"]) for o in _outcomes(capsys)] == [("applied", []), ("applied", ["zinta"])]
+    assert _entry(deck_dir, "glorp") == ("blobo", [])
