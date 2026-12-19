@@ -21,7 +21,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 - **Breaking**: `apply --reviewer` is now an `orcid:` or `model:` id (default `SENSEBANK_REVIEWER`) and is required. An accepted word keeps the source and licence of its candidate (`--proposer`) instead of taking the review as its source; only words the reviewer wrote get the review source. The `request` header carries the full sha256 of the template.
 - With `--format json`, errors are one object on stdout (`errors: [{message, help}]`) and stderr stays empty; every JSON object now has a `command` field, and `check` has an `errors` list like `apply`. `--version` reads the package metadata. The `wrote FILE` line of `import-6ss`, `export-6ss`, `request -o` and `review-sheet -o` moved from stderr to stdout. A usage error from argparse is also the JSON object when the arguments hold `--format json`.
-- `apply` decides per word: an alias that breaks a group check is left out of its row (`refused` in each outcome, exit 1) instead of costing the whole row, and a label row and an aliases row of one entry apply as one change, so a label can swap with an alias. A word the reviewer rejected is no longer logged as `not applied`.
+- `apply` decides per word: an alias that breaks a group check is left out of its row (`refused` in each outcome, exit 1) instead of costing the whole row, and a label row and an aliases row of one entry apply as one change, so a label can swap with an alias; a swap applies whole or not at all. A word the reviewer rejected is no longer logged as `not applied`.
 - `review-sheet` checks a label row and an aliases row of one entry together when a row fails alone, so a label and an alias that swap a word are no longer both marked as errors.
 
 ### Fixed

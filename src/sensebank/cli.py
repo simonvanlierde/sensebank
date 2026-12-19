@@ -149,7 +149,7 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per f
                          "no candidate are not proposed and are listed on stderr. "
                          "example: sensebank decide deck/ candidates-nl.csv reply-nl.md -o decided-nl.csv")  # fmt: skip
     dec.add_argument("deck", type=Path)
-    dec.add_argument("candidates", help="the --candidates file given to `request`")
+    dec.add_argument("candidates", help="the --candidates file given to `request`; - reads stdin")
     dec.add_argument("reply", help="the reviewer's reply to that request; - reads stdin")
     dec.add_argument("-o", "--output", type=Path, help="write here instead of stdout (required with --format json)")
     dec.add_argument("--format", choices=("text", "json"), default="text", help="json: report the written file")
@@ -188,6 +188,15 @@ def _read_input(name: str) -> str:
     except UnicodeDecodeError as err:
         msg = f"{'stdin' if name == '-' else name} is not UTF-8"
         raise UsageError(msg) from err
+
+
+def _proposals(name: str) -> list[dict[str, str]]:
+    """The proposal rows of file `name` (`-` is stdin); a usage error names the input it is about."""
+    try:
+        return read_proposals(_read_input(name))
+    except UsageError as err:
+        msg = f"{'stdin' if name == '-' else name}: {err}"
+        raise UsageError(msg, err.help) from err
 
 
 def _report(args: argparse.Namespace, path: Path, counts: dict[str, int]) -> None:
@@ -311,21 +320,24 @@ def _run(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912, PLR0915, C
         groups = [g for g in deck.groups if not args.group or g.id in args.group]
         own = args.deck / TEMPLATE
         template = own.read_bytes() if own.is_file() else None
-        candidates = read_proposals(_read_input(args.candidates)) if args.candidates else None
+        candidates = _proposals(args.candidates) if args.candidates else None
         _emit(args, request(deck, args.locale, args.group, template, candidates), {"groups": len(groups)})
         return 0
     if args.command == "review-sheet":
-        proposals = read_proposals(_read_input(args.proposals))
+        proposals = _proposals(args.proposals)
         _emit(args, review_sheet(load_deck(args.deck), proposals), {"proposals": len(proposals)})
         return 0
     if args.command == "decide":
         from sensebank.decide import decide  # noqa: PLC0415
 
-        candidates = read_proposals(_read_input(args.candidates))
+        if args.candidates == args.reply == "-":
+            msg = "candidates and reply cannot both be read from stdin"
+            raise UsageError(msg, "pass one of them as a file")
+        candidates = _proposals(args.candidates)
         if not any(c["source_id"] for c in candidates):
             msg = f"{args.candidates} has no source_id: not a --candidates file"
             raise UsageError(msg, "pass the file given to `request --candidates`")
-        sheet, counts, strays = decide(load_deck(args.deck), candidates, read_proposals(_read_input(args.reply)))
+        sheet, counts, strays = decide(load_deck(args.deck), candidates, _proposals(args.reply))
         for stray in strays:
             print(f"warning: {_terminal_safe(stray)} is no candidate; not proposed", file=sys.stderr)
         _emit(args, sheet, counts)

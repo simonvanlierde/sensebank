@@ -79,7 +79,13 @@ def test_a_reply_without_a_csv_block_is_a_usage_error(deck_dir: Path, capsys: An
     (deck_dir.parent / "c.csv").write_text(CANDIDATES, encoding="utf-8")
     (deck_dir.parent / "r.md").write_text("I could not decide.\n", encoding="utf-8")
     assert main(["decide", str(deck_dir), str(deck_dir.parent / "c.csv"), str(deck_dir.parent / "r.md")]) == 2
-    assert capsys.readouterr().err.startswith("error: no CSV block")
+    assert capsys.readouterr().err.startswith(f"error: {deck_dir.parent / 'r.md'}: no CSV block")
+
+
+def test_candidates_and_reply_cannot_both_be_stdin(deck_dir: Path, capsys: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(REPLY.encode())))
+    assert main(["decide", str(deck_dir), "-", "-"]) == 2
+    assert "stdin" in capsys.readouterr().err
 
 
 def test_reply_words_are_escaped_on_the_terminal(deck_dir: Path, capsys: Any) -> None:
