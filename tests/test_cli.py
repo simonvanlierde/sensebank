@@ -45,7 +45,7 @@ def test_check_csv_to_stdout(defective_seed: dict[str, Any], tmp_path: Path, cap
     main(["import-6ss", str(seed), str(tmp_path / "deck"), "--commit", "abc"])
     capsys.readouterr()
     main(["check", str(tmp_path / "deck"), "--format", "csv"])
-    assert capsys.readouterr().out.startswith("id,locale,key,kind,severity,")
+    assert capsys.readouterr().out.startswith('"id","locale","key","kind","severity",')
 
 
 def test_missing_deck_is_exit_3(tmp_path: Path, capsys: Any) -> None:

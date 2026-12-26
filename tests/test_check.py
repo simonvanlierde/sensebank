@@ -239,7 +239,7 @@ def test_csv_neutralises_formula_cells_and_round_trips(defective_seed: dict[str,
     assert rows[0]["target"] == "'=HYPERLINK(1)"
     assert rows[6]["target"] == "''=x"
     assert rows[8]["target"] == "'s-Hertogenbosch"
-    assert rows[0]["id"] == findings[0].id  # only text columns are escaped
+    assert rows[0]["id"] == findings[0].id  # an id escapes only when it starts like a formula
     assert [unescape_cell(r["target"]) for r in rows[: len(texts)]] == texts
     assert [unescape_cell(r["message"]) for r in rows[: len(texts)]] == texts
 

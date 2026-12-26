@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Literal
 
-from sensebank.findings import envelope, unescape_cell
+from sensebank.findings import envelope, read_rows
 from sensebank.model import DeckError, Override, Source
 from sensebank.review import (
     UsageError,
@@ -55,19 +55,12 @@ class Outcome:
 
 
 def read_decisions(text: str) -> list[DecisionRow]:
-    reader = csv.DictReader(io.StringIO(text))
-    if missing := [c for c in REQUIRED if c not in (reader.fieldnames or ())]:
+    if missing := [c for c in REQUIRED if c not in (csv.DictReader(io.StringIO(text)).fieldnames or ())]:
         msg = f"decisions CSV lacks column(s) {', '.join(missing)}"
         raise UsageError(msg)
     return [
-        DecisionRow(
-            r["id"],
-            r["fingerprint"],
-            r["decision"] or "",
-            unescape_cell(r.get("proposed") or ""),
-            unescape_cell(r.get("edited") or ""),
-        )
-        for r in reader
+        DecisionRow(r["id"], r["fingerprint"], r["decision"], r.get("proposed", ""), r.get("edited", ""))
+        for r in read_rows(text)
     ]
 
 

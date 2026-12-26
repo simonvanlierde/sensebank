@@ -14,6 +14,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Changed
 
+- The decision CSV now follows the contract in [docs/decision-csv.md](docs/decision-csv.md), shared with Veriglot: every cell is quoted, and `id`, `key`, `kind` and `decision` are formula-escaped like the text columns. `check --format csv` and `review-sheet` share one writer, and `apply` unescapes the same columns.
 - With `--format json`, errors are one object on stdout (`errors: [{message, help}]`) and stderr stays empty; every JSON object now has a `command` field, and `check` has an `errors` list like `apply`. `--version` reads the package metadata. The `wrote FILE` line of `import-6ss`, `export-6ss`, `request -o` and `review-sheet -o` moved from stderr to stdout. A usage error from argparse is also the JSON object when the arguments hold `--format json`.
 
 ### Fixed

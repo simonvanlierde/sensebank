@@ -100,13 +100,8 @@ and `stray_text` also run over group names. A concept in several groups gets the
 any of its groups sets `alias_distinct`. A `stray_text` proposal drops the stray symbols and extra
 spaces; `proposed` is left empty when the fix would not change the text.
 
-Decision CSV columns match Veriglot's:
-`id,locale,key,kind,severity,source,target,context,message,proposed,fingerprint,decision,edited,note`.
-A spreadsheet runs a cell starting with `=`, `+`, `-`, `@`, tab or CR as a formula, so the text
-columns (`source`, `target`, `proposed`, `edited`, `context`, `message`, `note`) get one leading `'`
-when they start with any number of `'` and then one of those characters. Reading a decision CSV
-back must strip exactly that one `'` from the same columns: `findings.unescape_cell` does it, and
-the review loop below uses it for its own sheet.
+Decision CSV columns, quoting and formula escaping are shared with Veriglot and stated once in
+[decision-csv.md](decision-csv.md); `findings.write_rows` and `read_rows` implement them.
 
 ## Review loop
 
