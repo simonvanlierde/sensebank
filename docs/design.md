@@ -48,8 +48,10 @@ See `src/sensebank/model.py`.
   word may hold without a `stray_text` finding (`import-skos` lists those in the scheme's labels), and
   `normaliser`, how every check decides two words are one. `game` (the default, not written) is the Six
   Second Scribbles scorer: case and accents fold, and a regular plural is the same answer. `vocabulary`
-  is r9lab-vocabulary's `norm`: NFKC and case fold, and each run of spaces and punctuation is one space,
-  so `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word; accents and plurals stay.
+  is r9lab-vocabulary's `norm`: NFKC and case fold, accents on Latin letters fold (`café` is `cafe`),
+  katakana reads as hiragana, and each run of characters that are not letters, digits or marks is one
+  space, so `niet-oplaadbare batterij` and `niet oplaadbare batterij` are one word. Plurals stay, and
+  so do the marks of other scripts (`ガラス` is not `カラス`, `мой` is not `мои`).
   `import-skos` sets it, so the deck refuses what the vocabulary's label checks would.
 
 ### Validation

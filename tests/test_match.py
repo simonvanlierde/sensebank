@@ -46,7 +46,7 @@ VOCABULARY_PAIRS = [
     ("\ufb01bre", "fibre", True),  # NFKC unfolds the ligature
     ("Straße", "STRASSE", True),
     ("e-waste", "ewaste", False),
-    ("café", "cafe", False),
+    ("café", "cafe", True),  # accents on Latin letters fold
     ("battery", "batteries", False),
     ("pile", "piles", False),
     ("ガラス", "カラス", False),
@@ -54,6 +54,38 @@ VOCABULARY_PAIRS = [
     ("a\u00a0b", "a b", True),  # a no-break space is a space
     ("x\u200by", "x y", True),  # a zero-width space is not a word character, so it splits
     ("\u2460", "1", True),
+    ("パン", "ハン", False),
+    ("мой", "мои", False),
+    ("ไม้", "ไม", False),
+    ("cables", "cable", False),
+    ("glas", "gla", False),
+    ("coeur", "cœur", False),  # œ has no decomposition, so it is a letter of its own
+]
+# What r9lab-vocabulary's `norm` returns for each input, script by script.
+VOCABULARY_FORMS = [
+    ("PC/ABS", "pc abs"),
+    ("Acrylic, PMMA", "acrylic pmma"),
+    ("ＰＣ", "pc"),  # noqa: RUF001 full-width letters on purpose
+    ("Föhn", "fohn"),
+    ("électronique", "electronique"),
+    ("Café", "cafe"),
+    ("café", "cafe"),
+    ("año", "ano"),
+    ("Œuvre", "œuvre"),
+    ("Мой", "мой"),
+    ("мои", "мои"),
+    ("Άλφα", "άλφα"),
+    ("क्षेत्र", "क्षेत्र"),
+    ("ज़मीन", "ज़मीन"),
+    ("ไม้", "ไม้"),
+    ("ไม", "ไม"),
+    ("ネコ", "ねこ"),
+    ("ｶﾗｽ", "からす"),
+    ("ガラス", "がらす"),
+    ("パン", "ぱん"),
+    ("ハ゜ン", "ぱん"),
+    ("ハﾟン", "ぱん"),
+    ("カ゛ラス", "がらす"),
 ]
 R9LAB = os.environ.get("R9LAB_VOCABULARY", "")  # a r9lab-vocabulary checkout with `r9lab_vocabulary.norm`
 
@@ -62,6 +94,12 @@ R9LAB = os.environ.get("R9LAB_VOCABULARY", "")  # a r9lab-vocabulary checkout wi
 def test_a_vocabulary_deck_folds_words_as_the_vocabulary_does(a: str, b: str, *, same: bool) -> None:
     assert (fold(a, "vocabulary") == fold(b, "vocabulary")) is same
     assert same_word(a, b, "fr", "vocabulary") is same
+
+
+@pytest.mark.parametrize(("text", "form"), VOCABULARY_FORMS)
+def test_a_vocabulary_deck_reads_each_script_as_the_vocabulary_does(text: str, form: str) -> None:
+    assert fold(text, "vocabulary") == form
+    assert fold(form, "vocabulary") == form  # folding twice changes nothing
 
 
 @pytest.mark.parametrize(
@@ -82,13 +120,14 @@ def test_the_pairs_agree_with_r9lab_vocabulary() -> None:
         pytest.skip("set R9LAB_VOCABULARY to a r9lab-vocabulary checkout to compare with its norm")
     script = (
         "import json, sys; from r9lab_vocabulary.norm import norm\n"
-        "print(json.dumps([[norm(a), norm(b)] for a, b, _ in json.loads(sys.argv[1])]))\n"
+        "print(json.dumps([norm(text) for text in json.loads(sys.argv[1])]))\n"
     )
-    pairs = json.dumps(VOCABULARY_PAIRS)
+    texts = [text for a, b, _ in VOCABULARY_PAIRS for text in (a, b)] + [text for text, _ in VOCABULARY_FORMS]
     run = subprocess.run(
-        ["uv", "run", "--directory", R9LAB, "python", "-c", script, pairs], capture_output=True, text=True, check=False
+        ["uv", "run", "--directory", R9LAB, "python", "-c", script, json.dumps(texts)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == [
-        [vocabulary_normalize(a), vocabulary_normalize(b)] for a, b, _ in VOCABULARY_PAIRS
-    ]
+    assert json.loads(run.stdout) == [vocabulary_normalize(text) for text in texts]
