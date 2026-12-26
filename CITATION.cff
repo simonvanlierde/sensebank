@@ -6,7 +6,7 @@
 cff-version: 1.2.0
 message: If you use this software, please cite it as below.
 title: "sensebank"
-abstract: "Multilingual word lists with concept context and group rules"
+abstract: "Reviewed everyday aliases for formal vocabularies"
 authors:
   - given-names: "Simon"
     family-names: "van Lierde"

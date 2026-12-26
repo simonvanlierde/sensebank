@@ -1,0 +1,12 @@
+name: household-example
+locales:
+  - en
+  - nl
+  - fr
+sources:
+  example:
+    name: hand-written example for the README
+    licence: MIT
+    snapshot: '2026-12-11'
+groups:
+  - small-electronics

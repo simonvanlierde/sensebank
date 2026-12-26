@@ -7,3 +7,5 @@ PNGs = "PNGs"
 # NumPy's API spells it this way (`array.flags.writeable`).
 writeable = "writeable"
 WRITEABLE = "WRITEABLE"
+# The in-toto provenance bundle suffix, `<asset>.intoto.jsonl`, in the release workflow.
+intoto = "intoto"

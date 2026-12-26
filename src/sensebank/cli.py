@@ -83,7 +83,7 @@ def _lang(text: str) -> str:
 def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 # one statement per flag
     p = _Parser(
         prog="sensebank",
-        description="Multilingual word lists with concept context and group rules.",
+        description="Reviewed everyday aliases for formal vocabularies.",
         epilog="exit codes: 0 clean, 1 check found errors or apply refused rows or words, 2 usage error, "
         "3 could not run",
     )
