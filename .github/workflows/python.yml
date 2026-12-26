@@ -44,11 +44,11 @@ jobs:
 
       # Saved off pull requests only: a cache a pull request saves is readable by that
       # pull request alone, and it pushes main's entries out of the 10 GB per-repo limit.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           save-cache: ${{ github.event_name != 'pull_request' }}
-          version: "0.13.6"
+          version: "0.13.9"
           python-version: ${{ matrix.python }}
 
       - run: uv sync --locked
@@ -57,8 +57,9 @@ jobs:
       # experimental in uv, hence the preview flag.
       - run: uv audit --locked --preview-features audit-command
       # Lists the license of each locked package that ships (every extra and workspace
-      # member, no dependency groups), read from the metadata installed in a throwaway environment, and fails on
-      # one MIT cannot take. The allow-list is in scripts/check_licenses.py.
+      # member, no dependency groups) on Linux, macOS and Windows, read from the metadata
+      # installed in throwaway environments, and fails on one MIT cannot take.
+      # The allow-list is in scripts/check_licenses.py.
       - run: uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py
 
       - run: uv run ruff check --output-format=github

@@ -19,11 +19,19 @@ from sensebank.store import load_deck, save_deck
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sensebank.model import Concept, Deck
+
+
+def _concept(deck: Deck, concept_id: str) -> Concept:
+    concept = deck.concept(concept_id)
+    assert concept is not None, concept_id
+    return concept
+
 
 def _decision(
     deck_dir: Path, concept: str, field: str, proposed: str, group: str = "zoo", locale: str = "es"
 ) -> dict[str, str]:
-    entry = load_deck(deck_dir).concept(concept).locales[locale]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+    entry = _concept(load_deck(deck_dir), concept).locales[locale]
     return dict.fromkeys(CSV_COLUMNS, "") | {
         "id": row_id(group, concept, locale, field),
         "fingerprint": fingerprint(concept, locale, entry, field),
@@ -51,7 +59,7 @@ def _three_way(deck_dir: Path) -> None:
     deck = load_deck(deck_dir)
     deck.groups[0].members.append("wumble")  # zoo: glorp, zint, wumble
     for cid in ("zint", "wumble"):
-        deck.concept(cid).locales["es"].aliases = ["blobo"]  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+        _concept(deck, cid).locales["es"].aliases = ["blobo"]
     save_deck(deck, deck_dir)
 
 
