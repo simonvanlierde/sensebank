@@ -11,3 +11,12 @@ aliases:
     reviewer: 'orcid:0000-0002-1825-0097'
     date: 2026-12-10
     record_id: wikidata/2026-12-10-contract/1
+  - concept: 'components:c0001'
+    label: batterij
+    kind: pref
+    lang: nl
+    source: {id: 'wd:Q267298', license: CC0-1.0}
+    status: accepted
+    reviewer: 'orcid:0000-0002-1825-0097'
+    date: 2026-12-10
+    record_id: wikidata/2026-12-10-contract/3

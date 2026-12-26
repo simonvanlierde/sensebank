@@ -24,7 +24,7 @@
     "subject_id": { "description": "Concept CURIE.", "type": "string", "pattern": "^[a-z][a-z0-9-]*:[a-z][0-9]+$" },
     "subject_label": { "type": "string" },
     "subject_source_version": { "description": "Scheme version the verdict was made against.", "type": "string" },
-    "predicate_id": { "enum": ["skos:altLabel", "skos:hiddenLabel"] },
+    "predicate_id": { "description": "skos:prefLabel only for a CC0 source, since preferred labels stay CC0.", "enum": ["skos:altLabel", "skos:hiddenLabel", "skos:prefLabel"] },
     "object_type": { "const": "rdfs literal" },
     "object_label": { "type": "string", "pattern": "^\\S(.*\\S)?$" },
     "label_language": { "description": "Extension: BCP 47 tag of object_label, canonical case.", "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$" },
@@ -43,5 +43,7 @@
     "review_date": { "type": "string", "format": "date" },
     "comment": { "type": "string" }
   },
-  "anyOf": [{ "required": ["author_id"] }, { "required": ["mapping_provider"] }]
+  "anyOf": [{ "required": ["author_id"] }, { "required": ["mapping_provider"] }],
+  "if": { "properties": { "source_license": { "const": "CC-BY-SA-4.0" } } },
+  "then": { "properties": { "predicate_id": { "not": { "const": "skos:prefLabel" } } } }
 }

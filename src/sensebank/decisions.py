@@ -2,8 +2,9 @@
 
 Lines follow the alias-decision contract that sensebank shares with r9lab-vocabulary (`alias_contract/`, copied
 unchanged; see its `SOURCE`). Four fields there are tied to that repo's vocabulary tree, so a deck's log relaxes
-exactly those: `record_id` has no layer prefix, `subject_id` is the deck's concept id, `source_license` is any
-licence a deck source names, and a label row's verdict is logged as `skos:prefLabel`. One field is added and
+exactly those: `record_id` has no layer prefix, `subject_id` is the deck's concept id, and `source_license` is any
+licence a deck source names, so a label row's verdict is logged as `skos:prefLabel` whatever its source's licence
+(`export-aliases` keeps a CC BY-SA label out of the side files). One field is added and
 required: `source`, the key of the word's source in `deck.yaml`. Everything else, the reviewer id forms, the
 verdicts, the justification terms and the closed field set, is checked as the contract says.
 
@@ -50,7 +51,7 @@ def validator() -> Validator:
     props["record_id"]["pattern"] = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+/[1-9][0-9]*$"
     props["subject_id"] = {"description": "The deck's concept id.", "type": "string", "pattern": f"^{SLUG.pattern}$"}
     props["source_license"] = {"description": "Licence of the word's deck source.", "type": "string", "minLength": 1}
-    props["predicate_id"] = {"enum": [*props["predicate_id"]["enum"], "skos:prefLabel"]}
+    del schema["if"], schema["then"]  # the contract's no-CC-BY-SA-prefLabel rule; a deck label may come from any source
     props["source"] = {
         "description": "Deck side: the word's source key in deck.yaml.",
         "type": "string",

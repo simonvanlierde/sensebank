@@ -2,10 +2,11 @@
 
 Input is a deck's decision log, the lines `apply` writes (`decisions.py`): one verdict on one candidate per line,
 `subject_id` the deck concept, `label_language` the deck locale, `source` the deck source whose licence picks the
-layer and whose `url` is the `mapping_provider`, `source_id` the entry the word came from. Verdicts on a label
-(`skos:prefLabel`) are not aliases and are skipped, and so are verdicts on a proposed drop (`comment` starting
-`proposed drop`): they measure agreement, not an alias to add. A verdict on a row `apply` did not apply
-(`comment` starting `not applied`) is logged but changes no side file.
+layer and whose `url` is the `mapping_provider`, `source_id` the entry the word came from. A verdict on a label
+(`skos:prefLabel`) becomes a `kind: pref` row, a preferred label in another language than the scheme's English;
+one in English or from a CC BY-SA source has no place in the side files and is skipped. Verdicts on a proposed
+drop (`comment` starting `proposed drop`) are skipped too: they measure agreement, not an alias to add. A verdict
+on a row `apply` did not apply (`comment` starting `not applied`) is logged but changes no side file.
 
 Every other verdict becomes one log line, rejected and unsure ones included, in
 `<layer>/decisions/<date>-<batch>.jsonl`.
@@ -37,7 +38,9 @@ if TYPE_CHECKING:
     from sensebank.model import Deck, Source
 
 CONTRACT = Path(__file__).parent / "alias_contract"
-PREDICATES = {"alt": "skos:altLabel", "hidden": "skos:hiddenLabel"}
+PREDICATES = {"alt": "skos:altLabel", "hidden": "skos:hiddenLabel", "pref": "skos:prefLabel"}
+KINDS = {v: k for k, v in PREDICATES.items()}
+SCHEME_LANG = "en"  # the scheme YAML holds the English labels; side files hold no English pref
 NOT_APPLIED = "not applied"
 PASSED_ON = (
     "author_id", "mapping_tool", "mapping_tool_version", "confidence", "prompt_sha256", "reviewer_label", "comment",
@@ -104,8 +107,9 @@ def _log_line(
     if errors := [e.message for e in decisions.validator().iter_errors(v)]:
         msg = f"{where}: {'; '.join(errors)}"
         raise AliasError(msg)
-    if v["predicate_id"] not in PREDICATES.values() or decisions.is_drop(v):
+    if decisions.is_drop(v):
         return None
+    pref = v["predicate_id"] == PREDICATES["pref"]
     concept = deck.concept(v["subject_id"])
     if concept is None or not concept.iri:
         msg = f"{where}: no concept {v['subject_id']!r} with an IRI in the deck (import it with import-skos)"
@@ -115,16 +119,22 @@ def _log_line(
     if source is None or layer is None:
         msg = f"{where}: source {v['source']!r} is not in the deck or its licence has no alias layer"
         raise AliasError(msg)
+    lang = v["label_language"]
+    if pref and (layer == "kaikki" or canonical_lang(lang).split("-")[0] == SCHEME_LANG):
+        return None
     if layer != "kaikki" and any(WIKTIONARY.match(x) for x in (source.url, v["source_id"])):
         msg = f"{where}: a Wiktionary word is CC BY-SA 4.0 and goes only to the kaikki layer, not {layer}"
         raise AliasError(msg)
-    label, lang = v["object_label"], v["label_language"]
+    label = v["object_label"]
     entry = concept.locales.get(lang)
-    if entry is not None and label.casefold() == entry.label.casefold():
+    if not pref and entry is not None and label.casefold() == entry.label.casefold():
         msg = f"{where}: {label!r} is the entry's label, not an alias"
         raise AliasError(msg)
     applied = not v.get("comment", "").startswith(NOT_APPLIED)
-    if applied and v["reviewer_agreement"] == 1 and (entry is None or label not in entry.aliases):
+    if applied and pref and v["reviewer_agreement"] == 1 and (entry is None or label != entry.label):
+        msg = f"{where}: accepted {label!r} is not the label of {concept.id}/{lang}; apply the review first"
+        raise AliasError(msg)
+    if applied and not pref and v["reviewer_agreement"] == 1 and (entry is None or label not in entry.aliases):
         msg = f"{where}: accepted {label!r} is not an alias of {concept.id}/{lang}; apply the review first"
         raise AliasError(msg)
     scheme = deck.sources.get(entry.source) if entry else None
@@ -206,9 +216,11 @@ def _merge(data: dict[str, Any], line: dict[str, Any], counts: dict[str, int]) -
     if line.get("comment", "").startswith(NOT_APPLIED):
         counts["not_applied"] = counts.get("not_applied", 0) + 1
         return
-    kind = "hidden" if line["predicate_id"] == PREDICATES["hidden"] else "alt"
+    kind = KINDS[line["predicate_id"]]
     key = (line["subject_id"], line["object_label"], kind)
     rows = [r for r in data["aliases"] if (r["concept"], r["label"], r["kind"]) != key]
+    if kind == "pref" and line["reviewer_agreement"] == 1:  # one preferred label per concept and language
+        rows = [r for r in rows if (r["concept"], r["kind"]) != (line["subject_id"], "pref")]
     at = next((i for i, r in enumerate(data["aliases"]) if (r["concept"], r["label"], r["kind"]) == key), len(rows))
     agreement = line["reviewer_agreement"]
     counts[{1: "accepted", 0: "proposed", -1: "rejected"}.get(agreement, "rejected")] += 1
