@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from jsonschema import Draft202012Validator
-from rdflib import Graph
+from rdflib import SKOS, Graph
 
 from sensebank.aliases import AliasError, export_aliases, read_alias_file, validator, write
 from sensebank.check import check_deck
@@ -45,11 +46,11 @@ def test_import_keeps_labels_kinds_iris_and_skips_deprecated(tmp_path: Path) -> 
     entry = li.locales["en"]
     assert (entry.label, entry.aliases, entry.review) == (
         "lithium-ion battery",
-        ["Li-ion battery", "lithium ion battery"],
+        ["Li-ion battery", "LIB"],
         "accepted",
     )
     assert deck.provenance(li.id, "en", "Li-ion battery").source.id == "skos-components"
-    hidden = deck.provenance(li.id, "en", "lithium ion battery").source
+    hidden = deck.provenance(li.id, "en", "LIB").source
     assert (hidden.id, hidden.licence, hidden.snapshot) == ("skos-components-hidden", "CC0-1.0", "0.1.0")
     battery = deck.concept("components-c0001")
     assert battery is not None
@@ -63,6 +64,31 @@ def test_import_keeps_labels_kinds_iris_and_skips_deprecated(tmp_path: Path) -> 
     }
     save_deck(deck, tmp_path / "deck")
     assert load_deck(tmp_path / "deck") == deck
+
+
+def test_import_gives_the_deck_the_vocabulary_normaliser_and_the_wikidata_proposer(tmp_path: Path) -> None:
+    """A concept links to Wikidata, so `apply --proposer wikidata` works on the imported deck as it is."""
+    assert main(["import-skos", str(FIXTURE), str(tmp_path / "deck")]) == 0
+    head = yaml.safe_load((tmp_path / "deck" / "deck.yaml").read_text(encoding="utf-8"))
+    assert head["rules"]["normaliser"] == "vocabulary"
+    assert head["sources"]["wikidata"] == {"name": "Wikidata", "licence": "CC0-1.0", "url": "https://www.wikidata.org/"}
+
+
+def test_import_without_wikidata_links_adds_no_wikidata_source() -> None:
+    g = Graph().parse(FIXTURE)
+    g.remove((None, SKOS.exactMatch, None))
+    deck, _ = import_skos(g, "fixture")
+    assert "wikidata" not in deck.sources
+    assert deck.rules.normaliser == "vocabulary"
+
+
+def test_an_imported_deck_refuses_an_alias_the_vocabulary_reads_as_its_label() -> None:
+    """`lithium ion-battery` is the label to r9lab-vocabulary's build, so the deck check reports it too."""
+    deck, _ = import_skos(Graph().parse(FIXTURE), "fixture")
+    entry = deck.concept("components-c0002").locales["en"]  # ty: ignore[unresolved-attribute]
+    entry.aliases.append("Lithium ion-battery")
+    found = [f.target for f in check_deck(deck) if f.kind == "alias_equals_label"]
+    assert found == ["Lithium ion-battery"]
 
 
 LICENCES = {"wikidata": "CC0-1.0", "kaikki": "CC-BY-SA-4.0", "reviewer": "CC0-1.0"}
@@ -94,8 +120,7 @@ def _reviewed(tmp_path: Path) -> tuple[Path, list[dict[str, Any]]]:
         .read_text(encoding="utf-8")
         .replace(
             "sources:\n",
-            "sources:\n  wikidata: {name: Wikidata, licence: CC0-1.0, url: 'https://www.wikidata.org/'}\n"
-            "  kaikki: {name: Wiktionary via kaikki.org, licence: CC-BY-SA-4.0, url: 'https://kaikki.org/'}\n"
+            "sources:\n  kaikki: {name: Wiktionary via kaikki.org, licence: CC-BY-SA-4.0, url: 'https://kaikki.org/'}\n"
             "  reviewer: {name: a reviewer, licence: CC0-1.0}\n",
         ),
         encoding="utf-8",

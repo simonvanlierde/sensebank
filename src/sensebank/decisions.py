@@ -14,6 +14,7 @@ verdicts, the justification terms and the closed field set, is checked as the co
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from collections import Counter
@@ -73,9 +74,13 @@ def slug(reviewer: str) -> str:
 
 
 def prompt_sha256(request_text: str) -> str | None:
-    """The template hash from the first line of a `request` prompt."""
-    m = PROMPT.search(request_text.split("\n", 1)[0])
-    return m.group(1) if m else None
+    """The sha256 of the whole rendered `request` prompt (UTF-8), None when it has no `request` header.
+
+    The header's own hash names only the template, which every locale and group share.
+    """
+    if not PROMPT.search(request_text.split("\n", 1)[0]):
+        return None
+    return hashlib.sha256(request_text.encode("utf-8")).hexdigest()
 
 
 def verdicts(decision: str, proposed: list[str], edited: list[str]) -> list[tuple[str, int, bool]]:

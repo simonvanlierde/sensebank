@@ -6,6 +6,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, get_args
 
+from sensebank.match import NORMALISERS, Normaliser
+
 Review = Literal["unreviewed", "accepted", "rejected"]
 REVIEWS: tuple[str, ...] = get_args(Review)
 QID = re.compile(r"Q[1-9]\d*")
@@ -105,6 +107,7 @@ class Rules:
     names: list[str] = field(default_factory=list)  # proper names that read the same everywhere
     shared_words: dict[str, list[str]] = field(default_factory=dict)  # loanwords per locale
     symbols: list[str] = field(default_factory=list)  # punctuation a word may hold, such as a vocabulary's `/`
+    normaliser: Normaliser = "game"  # how two words count as one (`sensebank.match.fold`)
 
 
 @dataclass
@@ -346,6 +349,10 @@ def rules_from_dict(d: Any) -> Rules:  # noqa: ANN401
             msg = f"deck rules: unknown key {key!r} (known: {', '.join(Rules.__dataclass_fields__)})"
             raise DeckError(msg)
     shared = _map(d.get("shared_words") or {}, "deck rules: shared_words")
+    normaliser = d.get("normaliser", "game")
+    if normaliser not in NORMALISERS:
+        msg = f"deck rules: normaliser must be one of {', '.join(NORMALISERS)}, got {normaliser!r}"
+        raise DeckError(msg)
     return Rules(
         cjk_locales=_strings(d.get("cjk_locales"), "deck rules: cjk_locales"),
         junk_tokens=_strings(d.get("junk_tokens"), "deck rules: junk_tokens"),
@@ -355,11 +362,14 @@ def rules_from_dict(d: Any) -> Rules:  # noqa: ANN401
             for loc, words in shared.items()
         },
         symbols=_strings(d.get("symbols"), "deck rules: symbols"),
+        normaliser=normaliser,
     )
 
 
 def rules_to_dict(r: Rules) -> dict[str, Any]:
-    return {k: v for k, v in asdict(r).items() if v}
+    """The rules that differ from their defaults, so a word-game deck's file stays as it was."""
+    default = asdict(Rules())
+    return {k: v for k, v in asdict(r).items() if v != default[k]}
 
 
 def check_group_ids(ids: list[str]) -> None:

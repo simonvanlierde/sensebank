@@ -27,7 +27,8 @@ uv run sensebank export-aliases deck/ deck/decisions/2026-12-11-orcid-0000-0002-
 ```
 
 `import-skos` keeps each concept's IRI, its prefLabel, altLabel and hiddenLabel per language, and skips deprecated
-concepts. `--locale` adds a language to review into, and the deck gets a vocabulary review prompt as its own
+concepts. The deck compares words as the vocabulary's own label checks do (hyphens and punctuation fold to a space),
+and gets a `wikidata` source for candidates fetched by the concepts' Wikidata links. `--locale` adds a language to review into, and the deck gets a vocabulary review prompt as its own
 `review-request.md`. `request --candidates` shows outside candidates (a reply-format CSV with `source_id`) beside
 each entry, for the reviewer to pick a preferred label and aliases from. `export-aliases` writes reviewed aliases as alias side files, one per layer and language, with a decision log
 per layer that keeps rejected and unsure verdicts; words under a share-alike licence stay in their own layer. See the
